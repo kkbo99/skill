@@ -12,7 +12,8 @@ services:
     <<: *common
     command: [serve]
     network_mode: none
-    volumes: ["mock-socket:/run/dexdemo", "./logs:/logs"]
+    environment: {DEXDEMO_JOURNAL_DIR: /var/lib/dexdemo}
+    volumes: ["mock-socket:/run/dexdemo", "./logs:/logs", "mock-journal:/var/lib/dexdemo"]
 
   # GPT side: no ROS network, no authorisation directory, no shell for the model.
   agent-mock: &agent
@@ -34,11 +35,12 @@ services:
     network_mode: host
     ipc: host                # Fast DDS shared memory with drivers on this machine
     environment: &ros
+      DEXDEMO_JOURNAL_DIR: /var/lib/dexdemo
       DEXDEMO_CONFIG: /config
       DEXDEMO_ALLOW_REAL: "1"
       ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
       RMW_IMPLEMENTATION: ${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}
-    volumes: ["real-socket:/run/dexdemo", "real-auth:/run/dexdemo-auth", "${DEXDEMO_REAL_CONFIG:-./config/real}:/config:ro", "./logs:/logs"]
+    volumes: ["real-journal:/var/lib/dexdemo", "real-socket:/run/dexdemo", "real-auth:/run/dexdemo-auth", "${DEXDEMO_REAL_CONFIG:-./config/real}:/config:ro", "./logs:/logs"]
 
   # Human terminal for calibration and authorisation.
   operator:
@@ -47,7 +49,7 @@ services:
     network_mode: host
     ipc: host
     environment: *ros
-    volumes: ["real-auth:/run/dexdemo-auth", "${DEXDEMO_REAL_CONFIG:-./config/real}:/config", "./logs:/logs"]
+    volumes: ["real-journal:/var/lib/dexdemo", "real-auth:/run/dexdemo-auth", "${DEXDEMO_REAL_CONFIG:-./config/real}:/config", "./logs:/logs"]
 
   agent-real:
     <<: *agent
@@ -55,6 +57,8 @@ services:
     volumes: ["real-socket:/run/dexdemo", "./logs:/logs"]
 
 volumes:
+  mock-journal:
+  real-journal:
   mock-socket:
   real-socket:
   real-auth:

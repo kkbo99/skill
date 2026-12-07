@@ -47,12 +47,13 @@ class Control:
         journal = ":memory:"
         if log_dir:
             Path(log_dir).mkdir(parents=True, exist_ok=True)
-            journal = Path(log_dir) / f"{config.mode}.sqlite"
+            journal_dir = Path(os.getenv("DEXDEMO_JOURNAL_DIR") or log_dir)
+            journal_dir.mkdir(parents=True, exist_ok=True)
+            journal = journal_dir / f"{config.mode}.sqlite"
         self.skills = Skills(self.gateway, self.hand, self.vision, config, journal)
         self.runtime = self.skills.runtime
         self._log = None
         if log_dir:
-            Path(log_dir).mkdir(parents=True, exist_ok=True)
             self._log = open(Path(log_dir) / f"control-{config.mode}-{time.strftime('%Y%m%d-%H%M%S')}.jsonl", "a", encoding="utf-8")
 
     def start(self, authorize_mock: bool = True, hold_tool: bool = False) -> None:
@@ -101,7 +102,11 @@ class Control:
                     reply = control.call(str(request["op"]), request.get("args"), request_id=request.get("request_id"))
                 except Exception as exc:
                     reply = {"ok": False, "status": "rejected", "reason": f"bad request: {exc}"}
-                self.wfile.write(json.dumps(reply, default=str).encode() + b"\n")
+                try:
+                    self.wfile.write(json.dumps(reply, default=str).encode() + b"\n")
+                except ConnectionError:
+                    # The journal already contains the result. Never dispatch again.
+                    log.info("client disconnected before reply: %s", reply.get("operation_id"))
 
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).unlink(missing_ok=True)

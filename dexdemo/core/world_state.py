@@ -23,7 +23,7 @@ class WorldState:
     def snapshot(self, state, held, max_age, latched, scene):
         fresh = state.connected and 0 <= monotonic() - state.stamp <= max_age and not latched
         tool = "unknown"
-        if fresh and held is not None:
+        if fresh and held is not None and self.holding != "unknown":
             tool = ("verified" if self.evidence_id else "candidate") if held else "none"
         payload = {"nothing": "none", "maybe": "maybe", "object": "verified"}
         return {"revision": self.revision, "robot": asdict(state), "fresh": bool(fresh),

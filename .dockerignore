@@ -10,3 +10,4 @@ dist/
 .git
 *.tar.gz
 *.md
+!dexdemo/skills/acquire_tool/SKILL.md

@@ -96,3 +96,62 @@ def test_payload_without_task_cannot_move(make):
     before = c.robot.arm_steps
     assert c.call("lift_target")["status"] == "rejected"
     assert c.robot.arm_steps == before
+
+
+def test_restart_after_uncertain_motion_blocks_new_motion(cfg, tmp_path):
+    c = Control(cfg, log_dir=tmp_path)
+    c.start()
+    c.call("plan_tool_acquisition")
+    c.call("execute_tool_acquisition", request_id="interrupted")
+    c.close()
+    with sqlite3.connect(tmp_path / "mock.sqlite") as db:
+        db.execute("update episodes set result=null, phase='executing' where id='agent_interrupted'")
+    c = Control(cfg, log_dir=tmp_path)
+    try:
+        c.start()
+        assert c.call("get_world_state")["data"]["payload"] == "unknown"
+        assert c.call("execute_tool_acquisition", request_id="interrupted")["status"] == "unknown"
+        assert c.call("prepare_tweezer")["status"] == "rejected"
+        assert c.robot.arm_steps == 0
+    finally:
+        c.close()
+
+
+def test_socket_timeout_queries_same_motion(make, tmp_path, monkeypatch):
+    import tempfile
+    from pathlib import Path
+    c = make(hold=False)
+    assert c.call("plan_tool_acquisition")["ok"]
+    entered, resume = threading.Event(), threading.Event()
+    original = c.vision.capture_image
+
+    def delayed():
+        entered.set()
+        resume.wait(3)
+        return original()
+
+    monkeypatch.setattr(c.vision, "capture_image", delayed)
+    with tempfile.TemporaryDirectory(dir="/tmp") as directory:
+        path = str(Path(directory) / "c")
+        with c.serve(path) as server:
+            try:
+                slow = Client(path, timeout=.1)
+                uncertain = slow.call("execute_tool_acquisition", request_id="socket")
+                assert entered.is_set() and uncertain["status"] == "unknown"
+                args = {"operation_id": uncertain["operation_id"]}
+                client = Client(path)
+                assert client.call("get_operation_status", args)["status"] == "executing"
+                resume.set()
+                import time
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    if client.call("get_operation_status", args)["ok"]:
+                        break
+                    time.sleep(.01)
+                assert c.robot.tool_in_hand and client.call("get_operation_status", args)["ok"]
+                steps = c.robot.arm_steps
+                assert client.call("execute_tool_acquisition", request_id="socket")["ok"]
+                assert c.robot.arm_steps == steps
+            finally:
+                resume.set()
+                server.shutdown()

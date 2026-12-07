@@ -28,3 +28,12 @@
 - .venv/bin/python -m pytest -q tests/test_acquire_skill.py 初始 7 项失败（P2-red.log），另补 real 模式拒绝和 discovery，最终 9 项通过。取消时保守锁存，即使尚在规划也不自动恢复。
 - 限制：只验证 legacy_mock 的 stable_hold。姿态改变会影响候选，但 yaw 未驱动腕关节，尖端校正是固定朝向偏移。无动力学、真实 IK、开合功能或独立硬件证据。P2 保留原脚本和已门控细粒度入口。
 - scripts/verify_workspace.sh demo，90 passed in 62.64s (0:01:02)，脚本 15 步完成，右侧容器放置验证成功，无锁存。见 evidence/P2.log。
+
+## P3
+
+- 旧 planning.py 原样迁至 planning/mock_backend.py，兼容导入，两份文件 Git 基线对比字节相同。新增 planning/contracts、snapshot、client、validator，以及独立 planning_service/server 和 fake。详见 [HTTP 与双进程复现](PLANNING.md)。docker/requirements.txt 将现有传递依赖 pydantic 2.14.4 显式固定，未升级。Dockerfile 包含服务，Compose 分离 Control journal 卷与 Agent 日志；docker compose --profile real --profile operator --profile agent config -q 退出 0。未重新构建镜像或启动 real profile。
+- 首轮 tests/test_protocol.py 因缺模块出现 1 项失败和 5 项 setup error，见 P3-red.log。实现后发现本机沙箱阻止 bind，以及桌面坐标 0 转为 0.0 后场景摘要不一致。获准使用回环端口，先规范化浮点再计算摘要。后续补测拒绝错误手轴数、重算摘要后的位移、场景变化、后端异常、服务端超时及客户端取消。Fake 不产生真实抓取、接触或运动方案。
+- 追加安全复核发现崩溃恢复后新请求可能看到空载，已将未决运动的载荷和工具置 unknown 并禁止后续运动。保留旧记录，需要人工核查，未提供自动解锁。实测 Unix socket 客户端超时后通过原 ID 查询到成功结果，无重复运动。已处理客户端断开时回写 BrokenPipeError。首次发现上述两项额外问题时，错误手轴数和重启状态测试均失败，修复后通过。
+- .venv/bin/python -m pytest tests/test_runtime.py tests/test_protocol.py -q -s 为 20 passed（P3-focus.log）。独立进程 python -m planning_service.server 与 python -m scripts.probe_planner 返回 candidate、physical_verified=false、arm_steps=0（P3-probe.log）。
+- .venv/bin/python -m pytest -q -rs 为 97 passed、1 个模块因宿主机缺 rclpy 跳过（P3-host.log）。scripts/verify_workspace.sh demo 为 103 passed in 64.25s，包含 6 项假 ROS2 和原始全部 74 项，离线 15 次调用完成 battery 至 container_right，1 次抓取，未触发急停，退出 0（P3.log）。
+- 真机配置、适配器、SafetyGateway、手部控制和原测试保持原文。当前结果限于源码挂载回归和本地 HTTP Fake。未验证新镜像从零构建、真实 OpenAI 调用、GPU、MuJoCo 或真机。P4 前仍缺实际机器人及工具模型、关节映射与标定、硬件安全资料、GPU 环境和上游许可核验。不得从 Mock 推断这些数据。

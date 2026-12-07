@@ -1,7 +1,6 @@
 import base64
 import re
 import threading
-import time
 from uuid import uuid4
 
 from .contracts import SkillRequest
@@ -16,6 +15,9 @@ class Runtime:
     def __init__(self, bridge, registry, path):
         self.bridge, self.registry = bridge, registry
         self.store = OperationStore(path)
+        if any(name not in registry.specs or registry.specs[name].moves
+               for name in self.store.uncertain_skills()):
+            bridge.world.holding = "unknown"
         self.lock = threading.RLock()
         self.active = None
         self.cancelled = False

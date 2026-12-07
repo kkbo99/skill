@@ -1,0 +1,1 @@
+{"backend": "fake", "status": "candidate", "report": {"physical_verified": false, "scope": "wire_roundtrip_only", "reason": "no_physics_or_ik"}, "artifact_hash": "d5a9837a16b262e583a52201b5f5dc2a0afd84aad2335fb27aa3edfaac06e9d6", "arm_steps": 0}

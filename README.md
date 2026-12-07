@@ -1,4 +1,10 @@
-# Dexterous Hand Agent Demo V0.2
+# Dexterous Hand Agent Demo · V0.3 P0–P3
+
+后续重构遵循 [V0.3 工程规范](docs/V0.3_Architecture_and_Refactoring_Specification.md)。参阅 [基线审计](docs/BASELINE.md)、[分阶段验收和 acquire_tool 调用](docs/ACCEPTANCE.md)、[Fake HTTP 复现](docs/PLANNING.md)。
+
+已有 V0.2 镜像时，运行 `scripts/verify_workspace.sh demo` 只读挂载当前源码、配置及测试。原版 `scripts/run_tests.sh` 只测镜像内文件。重新打包当前版本时先 `export DEXDEMO_TAG=v0.3`，再运行下方构建、测试和启动命令，保留 V0.2 镜像。新版 Compose 为 Control 日志新增专用卷，需要使用新版构建。Fake 协议探针与 legacy Mock 执行相互独立。真机取镊和电池运动保持禁用。
+
+## V0.2 兼容流程
 
 默认从空手启动。机器人通过相机定位支架上的被动镊子，用六自由度灵巧手取镊，测量尖端偏差，再对准、夹取和搬运无电纽扣电池仿真件。默认指定区域为右侧容器，可在 Mock 配置中修改。
 

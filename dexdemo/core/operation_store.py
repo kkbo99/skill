@@ -52,6 +52,9 @@ class OperationStore:
                 self.finish(op, {"operation_id": op, "skill": skill, "ok": False, "status": "unknown",
                                  "retryable": False, "reason": "control_restarted", "verified": False})
 
+    def uncertain_skills(self):
+        return {row[0] for row in self.db.execute("SELECT skill FROM episodes WHERE phase='unknown'")}
+
     def close(self):
         self.db.close()
         if self.owner:

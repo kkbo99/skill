@@ -1,0 +1,70 @@
+EEEEEF                                                                   [100%]
+==================================== ERRORS ====================================
+_________________ ERROR at setup of test_http_and_idempotency __________________
+
+make = <function make.<locals>.build at 0x10c651e40>
+
+    @pytest.fixture
+    def request_data(make):
+>       from dexdemo.planning.snapshot import capture
+E       ModuleNotFoundError: No module named 'dexdemo.planning.snapshot'; 'dexdemo.planning' is not a package
+
+tests/test_protocol.py:10: ModuleNotFoundError
+_______________ ERROR at setup of test_bad_input_and_real_denial _______________
+
+make = <function make.<locals>.build at 0x10c651da0>
+
+    @pytest.fixture
+    def request_data(make):
+>       from dexdemo.planning.snapshot import capture
+E       ModuleNotFoundError: No module named 'dexdemo.planning.snapshot'; 'dexdemo.planning' is not a package
+
+tests/test_protocol.py:10: ModuleNotFoundError
+______________ ERROR at setup of test_reject_tampering_and_drift _______________
+
+make = <function make.<locals>.build at 0x10c6516c0>
+
+    @pytest.fixture
+    def request_data(make):
+>       from dexdemo.planning.snapshot import capture
+E       ModuleNotFoundError: No module named 'dexdemo.planning.snapshot'; 'dexdemo.planning' is not a package
+
+tests/test_protocol.py:10: ModuleNotFoundError
+____________ ERROR at setup of test_cancel_timeout_and_late_result _____________
+
+make = <function make.<locals>.build at 0x10c651940>
+
+    @pytest.fixture
+    def request_data(make):
+>       from dexdemo.planning.snapshot import capture
+E       ModuleNotFoundError: No module named 'dexdemo.planning.snapshot'; 'dexdemo.planning' is not a package
+
+tests/test_protocol.py:10: ModuleNotFoundError
+______________________ ERROR at setup of test_unreachable ______________________
+
+make = <function make.<locals>.build at 0x10c6539c0>
+
+    @pytest.fixture
+    def request_data(make):
+>       from dexdemo.planning.snapshot import capture
+E       ModuleNotFoundError: No module named 'dexdemo.planning.snapshot'; 'dexdemo.planning' is not a package
+
+tests/test_protocol.py:10: ModuleNotFoundError
+=================================== FAILURES ===================================
+______________________ test_control_probe_never_executes _______________________
+
+make = <function make.<locals>.build at 0x10c650900>
+
+    def test_control_probe_never_executes(make):
+>       from dexdemo.planning.snapshot import probe
+E       ModuleNotFoundError: No module named 'dexdemo.planning.snapshot'; 'dexdemo.planning' is not a package
+
+tests/test_protocol.py:115: ModuleNotFoundError
+=========================== short test summary info ============================
+FAILED tests/test_protocol.py::test_control_probe_never_executes - ModuleNotF...
+ERROR tests/test_protocol.py::test_http_and_idempotency - ModuleNotFoundError...
+ERROR tests/test_protocol.py::test_bad_input_and_real_denial - ModuleNotFound...
+ERROR tests/test_protocol.py::test_reject_tampering_and_drift - ModuleNotFoun...
+ERROR tests/test_protocol.py::test_cancel_timeout_and_late_result - ModuleNot...
+ERROR tests/test_protocol.py::test_unreachable - ModuleNotFoundError: No modu...
+1 failed, 5 errors in 0.03s

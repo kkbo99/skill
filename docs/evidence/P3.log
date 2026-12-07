@@ -1,0 +1,55 @@
+........................................................................ [ 69%]
+...............................                                          [100%]
+103 passed in 64.25s (0:01:04)
+NOTE: scripted stand-in, not GPT.
+[tool] get_robot_status {}
+       -> succeeded 
+[tool] inspect_workspace {}
+       -> succeeded 
+[tool] locate_target {"label": "battery", "object_id": null}
+       -> succeeded 
+[tool] plan_tool_acquisition {}
+       -> succeeded 
+[tool] execute_tool_acquisition {}
+       -> succeeded 
+[tool] verify_tool_grasp {}
+       -> succeeded 
+[tool] estimate_tool_tcp {}
+       -> succeeded 
+[tool] prepare_tweezer {}
+       -> succeeded 
+[tool] approach_target {}
+       -> succeeded 
+[tool] fine_align {}
+       -> succeeded 
+[tool] grasp_target {}
+       -> succeeded 
+[tool] lift_target {}
+       -> succeeded 
+[tool] verify_grasp {}
+       -> succeeded 
+[tool] place_target {"container": "container_right"}
+       -> succeeded 
+[tool] verify_placement {"label": "battery", "container": "container_right"}
+       -> succeeded 
+[scripted] scripted: placement verified
+{
+ "mode": "mock",
+ "model": "scripted-not-gpt",
+ "llm_endpoint": "scripted-not-gpt",
+ "tasks": [
+  "拿起镊子，夹取桌面上的纽扣电池，并将它放到右侧容器。"
+ ],
+ "agent_status": "completed",
+ "tool_calls": 15,
+ "placement_verified": {
+  "label": "battery",
+  "container": "container_right",
+  "source": "mock",
+  "stamp": 1796635764.6137328
+ },
+ "safety_stop": null,
+ "grasp_attempts": 1,
+ "agent_report": "scripted: placement verified",
+ "log": "/logs/agent-mock-20261207-092923-33ac"
+}
