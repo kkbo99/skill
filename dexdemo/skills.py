@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 
 import cv2
 
@@ -16,19 +16,10 @@ from dexdemo.planning import MotionPlanner
 from dexdemo.safety import Rejected, SafetyGateway, SafetyStop
 
 
-@dataclass(frozen=True)
-class Spec:
-    """The contract of one skill. Every skill stops the same way: the gateway halts motion, holds
-    position without opening the hand, and latches until an operator restarts control."""
-    description: str
-    params: dict
-    pre: str
-    post: str
-    success: str
-    failures: tuple[str, ...]
-    max_s: float
-    retry: bool
-    moves: bool = False
+from dexdemo.core.contracts import SkillSpec as Spec, SkillFailure
+from dexdemo.core.registry import Registry
+from dexdemo.core.runtime import Runtime
+from dexdemo.core.world_state import TaskContext, WorldState
 
 
 LABEL = {"label": {"type": "string", "description": "battery for a button cell, or a regression ball colour such as red"}}
@@ -79,45 +70,66 @@ SPECS: dict[str, Spec] = {
 }
 
 
-class SkillFailure(Exception):
-    def __init__(self, reason: str, **data):
-        super().__init__(reason)
-        self.reason, self.data = reason, data
+for name in ("get_operation_status", "cancel_operation", "get_world_state"):
+    params = {} if name == "get_world_state" else {"operation_id": {"type": "string"}}
+    SPECS[name] = Spec(name.replace("_", " "), params, "Control available", "report",
+                       "Control response", ("unknown_operation",), 5, False)
+
+REGISTRY = Registry(SPECS)
+
+
+def field_proxy(owner, field):
+    return property(lambda self: getattr(getattr(self, owner), field),
+                    lambda self, value: setattr(getattr(self, owner), field, value))
 
 
 class Skills:
-    def __init__(self, gateway: SafetyGateway, hand: HandSkills, vision: Vision, config: Config):
+    def __init__(self, gateway: SafetyGateway, hand: HandSkills, vision: Vision, config: Config, journal=":memory:"):
         self.gw, self.hand, self.vision, self.config = gateway, hand, vision, config
         self.last_image: bytes | None = None
         self.planner = MotionPlanner(gateway, config) if config.mode == "mock" else None
+        self.world = WorldState()
         self.begin_task()
+        self.runtime = Runtime(self, REGISTRY, journal)
+
+    holding = field_proxy("world", "holding")
+    tip_offset = field_proxy("world", "tip_offset")
+    target = field_proxy("task", "target")
+    placement = field_proxy("task", "placement")
+    attempts = field_proxy("task", "attempts")
+
+    def is_verified(self, name):
+        return name in {"verify_tool_grasp", "verify_grasp", "verify_placement"}
+
+    def get_world_state(self):
+        state = self.gw.adapter.get_state()
+        return self.world.snapshot(state, self.hand.tool_held(state),
+                                   self.config.require("robot.safety.state_max_age_s"),
+                                   self.gw.latched, self.planner.scene if self.planner else None)
 
     def begin_task(self) -> None:
-        self.pending = self.tip_offset = None
+        self.task = TaskContext()
+        self.pending = None
         self.tool_attempts = 0
         self.align_attempts = 0
         self.released_to = None
         self.target = None               # {"label", "position"}
         self.aligned = self.lifted = False
-        self.holding = "nothing"         # nothing | maybe | object
-        self.attempts = 0
-        self.placement: dict | None = None   # last verify_placement result: the independent verdict
 
-    def run(self, name: str, args: dict | None = None, source: str = "agent") -> dict:
-        """Run one skill and always return a structured result; never raises for expected failures."""
-        spec, started = SPECS.get(name), time.monotonic()
+    def run(self, name, args=None, source="agent", request_id=None):
+        return self.runtime.run(name, args, source, request_id)
+
+    def dispatch(self, req, spec, plugin):
+        name, args, source = req.name, req.args, req.source
+        started = time.monotonic()
         out = {"skill": name, "ok": False, "status": "failed", "reason": None, "retryable": False}
-        args = args if args is not None else {}
-        if spec is None or not isinstance(args, dict) or set(args) - set(spec.params):
-            return {**out, "status": "rejected", "reason": f"unknown skill or arguments: {name} {args}"}
-        missing = [k for k, v in spec.params.items() if k not in args and "null" not in v["type"]]
-        if missing:
-            return {**out, "status": "rejected", "reason": f"missing arguments: {missing}", "retryable": True}
         self.source = source
         self.gw.deadline = started + spec.max_s if spec.moves else None
         try:
             if spec.moves and self.gw.latched:
                 raise SafetyStop(self.gw.latched)
+            if spec.moves and self.holding != "nothing" and not self.target:
+                raise Rejected("payload_without_task")
             if spec.moves and self._battery():
                 self._mock_only()
             data = getattr(self, name)(**args) or {}
@@ -490,13 +502,7 @@ class Skills:
 
 
 def tool_schemas() -> list[dict]:
-    """The agent's complete tool list."""
-    tools = []
-    for name, s in SPECS.items():
-        text = f"{s.description} Requires: {s.pre}. Failures: {', '.join(s.failures) or 'none'}."
-        tools.append({"name": name, "description": text, "parameters": {
-            "type": "object", "properties": s.params, "required": list(s.params), "additionalProperties": False}})
-    return tools
+    return REGISTRY.schemas()
 
 
 def spec_table() -> dict:

@@ -1,0 +1,110 @@
+FFFFF                                                                    [100%]
+=================================== FAILURES ===================================
+__________________ test_new_task_keeps_payload_and_transform ___________________
+
+make = <function make.<locals>.build at 0x10cd89b20>
+
+    def test_new_task_keeps_payload_and_transform(make):
+        c = make()
+        for name in ("locate_target", "prepare_tweezer", "approach_target", "fine_align",
+                     "grasp_target", "lift_target", "verify_grasp"):
+            assert c.call(name, {"label": "battery"} if name == "locate_target" else {})["ok"]
+        offset = c.skills.tip_offset
+        c.call("_begin_task")
+>       assert c.skills.holding == "object" and c.skills.tip_offset == offset
+E       AssertionError: assert ('nothing' == 'object'
+E         
+E         - object
+E         + nothing)
+
+tests/test_runtime.py:14: AssertionError
+_________________________ test_duplicate_and_conflict __________________________
+
+make = <function make.<locals>.build at 0x10cd8b560>
+
+    def test_duplicate_and_conflict(make):
+        c = make(hold=False)
+        assert c.call("plan_tool_acquisition")["ok"]
+>       r = c.call("execute_tool_acquisition", request_id="once")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       TypeError: Control.call() got an unexpected keyword argument 'request_id'
+
+tests/test_runtime.py:22: TypeError
+____________________________ test_parallel_and_stop ____________________________
+
+make = <function make.<locals>.build at 0x10cd8b920>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10cdabad0>
+
+    def test_parallel_and_stop(make, monkeypatch):
+        c = make()
+        entered, release = threading.Event(), threading.Event()
+        original = c.vision.capture_image
+    
+        def delayed():
+            entered.set()
+            release.wait(3)
+            return original()
+    
+        monkeypatch.setattr(c.vision, "capture_image", delayed)
+        t = threading.Thread(target=lambda: c.call("inspect_workspace", request_id="slow"))
+        t.start()
+        try:
+>           assert entered.wait(1)
+E           assert False
+E            +  where False = wait(1)
+E            +    where wait = <threading.Event at 0x10cdb6250: unset>.wait
+
+tests/test_runtime.py:45: AssertionError
+__________________________ test_recovery_and_evidence __________________________
+
+cfg = <dexdemo.config.Config object at 0x10cd8f150>
+tmp_path = PosixPath('/private/var/folders/yq/_x04m5pj6bv_f5_ydw2k4_gr0000gn/T/pytest-of-sutianrui/pytest-28/test_recovery_and_evidence0')
+
+    def test_recovery_and_evidence(cfg, tmp_path):
+        c = Control(cfg, log_dir=tmp_path)
+        c.start()
+>       r = c.call("plan_tool_acquisition", request_id="lost")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       TypeError: Control.call() got an unexpected keyword argument 'request_id'
+
+tests/test_runtime.py:57: TypeError
+_________________________ test_invalid_and_unreachable _________________________
+
+make = <function make.<locals>.build at 0x10e3f7b00>
+
+    def test_invalid_and_unreachable(make):
+        c = make()
+        for args in ([], {"label": float("nan")}, {"label": 2}, {"label": ""}):
+>           assert c.call("locate_target", args)["status"] == "rejected"
+E           AssertionError: assert 'failed' == 'rejected'
+E             
+E             - rejected
+E             + failed
+
+tests/test_runtime.py:76: AssertionError
+=============================== warnings summary ===============================
+tests/test_runtime.py::test_parallel_and_stop
+  /Users/sutianrui/Desktop/镊子框架/.venv/lib/python3.11/site-packages/_pytest/threadexception.py:54: PytestUnhandledThreadExceptionWarning: Exception in thread Thread-1 (<lambda>)
+  
+  Traceback (most recent call last):
+    File "/Users/sutianrui/.pyenv/versions/3.11.15/lib/python3.11/threading.py", line 1045, in _bootstrap_inner
+      self.run()
+    File "/Users/sutianrui/.pyenv/versions/3.11.15/lib/python3.11/threading.py", line 982, in run
+      self._target(*self._args, **self._kwargs)
+    File "/Users/sutianrui/Desktop/镊子框架/tests/test_runtime.py", line 42, in <lambda>
+      t = threading.Thread(target=lambda: c.call("inspect_workspace", request_id="slow"))
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  TypeError: Control.call() got an unexpected keyword argument 'request_id'
+  
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_runtime.py::test_new_task_keeps_payload_and_transform - Ass...
+FAILED tests/test_runtime.py::test_duplicate_and_conflict - TypeError: Contro...
+FAILED tests/test_runtime.py::test_parallel_and_stop - assert False
+FAILED tests/test_runtime.py::test_recovery_and_evidence - TypeError: Control...
+FAILED tests/test_runtime.py::test_invalid_and_unreachable - AssertionError: ...
+5 failed, 1 warning in 1.45s

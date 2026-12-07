@@ -2,7 +2,7 @@
 Other processes reach it only through a Unix socket that accepts skill names from SPECS."""
 from __future__ import annotations
 
-import base64
+from uuid import uuid4
 import json
 import logging
 import os
@@ -44,8 +44,12 @@ class Control:
         self.gateway = SafetyGateway(self.robot, config, self.auth)
         self.hand = HandSkills(self.gateway, config)
         self.vision = Vision(camera, config)
-        self.skills = Skills(self.gateway, self.hand, self.vision, config)
-        self._busy = threading.Lock()
+        journal = ":memory:"
+        if log_dir:
+            Path(log_dir).mkdir(parents=True, exist_ok=True)
+            journal = Path(log_dir) / f"{config.mode}.sqlite"
+        self.skills = Skills(self.gateway, self.hand, self.vision, config, journal)
+        self.runtime = self.skills.runtime
         self._log = None
         if log_dir:
             Path(log_dir).mkdir(parents=True, exist_ok=True)
@@ -67,31 +71,18 @@ class Control:
             self.robot.stop()
         finally:
             self.robot.close()
+            self.runtime.store.close()
             if self._log:
                 self._log.close()
                 self._log = None
 
-    def call(self, op: str, args: dict | None = None) -> dict:
+    def call(self, op: str, args: dict | None = None, *, request_id=None) -> dict:
         if op == "_begin_task":
-            with self._busy:
-                self.skills.begin_task()
-            return {"ok": True, "mode": self.config.mode}
+            return self.runtime.begin()
         if op == "_verdict":
             return {"ok": True, "mode": self.config.mode, "placement": self.skills.placement,
                     "safety_stop": self.gateway.latched, "grasp_attempts": self.skills.attempts}
-        if op == "safe_stop":            # never waits for a running skill
-            self.gateway.stop(f"safe_stop: {str((args or {}).get('reason', ''))[:200]}")
-            out = {"skill": op, "ok": True, "status": "succeeded", "data": {"latched": self.gateway.latched}}
-        elif not self._busy.acquire(blocking=False):
-            return {"skill": op, "ok": False, "status": "rejected", "reason": "another skill is running", "retryable": True}
-        else:
-            try:
-                self.skills.last_image = None
-                out = self.skills.run(op, args, source="agent")
-                if self.skills.last_image:
-                    out = {**out, "image_jpeg": base64.b64encode(self.skills.last_image).decode()}
-            finally:
-                self._busy.release()
+        out = self.runtime.run(op, args, request_id=request_id, image=True)
         if self._log:
             record = {"time": time.time(), "mode": self.config.mode, "args": args, **out}
             record.pop("image_jpeg", None)
@@ -107,7 +98,7 @@ class Control:
                 line = self.rfile.readline(MAX_REQUEST)
                 try:
                     request = json.loads(line)
-                    reply = control.call(str(request["op"]), request.get("args") or {})
+                    reply = control.call(str(request["op"]), request.get("args"), request_id=request.get("request_id"))
                 except Exception as exc:
                     reply = {"ok": False, "status": "rejected", "reason": f"bad request: {exc}"}
                 self.wfile.write(json.dumps(reply, default=str).encode() + b"\n")
@@ -124,14 +115,15 @@ class Client:
     def __init__(self, path: str | None = None, timeout: float = 90):
         self.path, self.timeout = path or default_socket(), timeout
 
-    def call(self, op: str, args: dict | None = None) -> dict:
+    def call(self, op: str, args: dict | None = None, *, request_id=None) -> dict:
+        rid = uuid4().hex if request_id is None else request_id
         try:
             with socket.socket(socket.AF_UNIX) as s:
                 s.settimeout(self.timeout)
                 s.connect(self.path)
-                s.sendall(json.dumps({"op": op, "args": args or {}}).encode() + b"\n")
+                s.sendall(json.dumps({"op": op, "args": args, "request_id": rid}).encode() + b"\n")
                 with s.makefile("rb") as f:
                     line = f.readline()
             return json.loads(line)
         except (OSError, ValueError) as exc:
-            return {"skill": op, "ok": False, "status": "aborted", "reason": f"control_unreachable: {exc}", "retryable": False}
+            return {"skill": op, "ok": False, "status": "unknown", "operation_id": f"agent_{rid}", "reason": f"control_unreachable: {exc}", "retryable": False}
