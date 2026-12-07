@@ -14,3 +14,17 @@
 - .venv/bin/python -m pytest -q tests/test_runtime.py 最初 5 项失败，详见 P1-red.log。增补 owner 和 without_task 两例时复现第二写者和跨任务提举问题，修复后 7/7。首次全量运行期间补充了这两项，以重新启动的 P1-final.log 为验收依据。
 - 限制：调用主体区分本机 agent/operator 角色，未实现多租户身份。世界状态来自反馈与旧视觉证据，不具备跨重启载荷识别能力。CLI 以外的人工直接关节命令仍属原 operator 范围。日志锁不替代硬件互斥和急停。未引入 Hindsight。
 - scripts/verify_workspace.sh 首次 79 passed，最终 81 passed in 61.09s，含全部 74 项基线。
+
+## P2
+
+- 原 skills.py 迁至 skills/legacy.py，包入口兼容 Skills、SPECS、Spec、tool_schemas 和 spec_table。acquire_tool/ 中的 skill.py 声明约束并编排受限回调，legacy_mock.py 复用原候选、AABB 规划、重观测和网关，verifier.py 独立检查新帧、双尖端、连续 effort、抬升终点和 Mock 离架标志。只允许已注册的固定工具，禁止传入自定义关节。计划绑定当前操作，执行前复核并单次消费，失败清理。
+- 入口示例（先启动 Mock Control，使用同一个 DEXDEMO_SOCKET）：
+  ```python
+  from dexdemo.control import Client
+  result = Client().call("acquire_tool", {"tool_id": "tweezers_01", "required_functions": ["stable_hold"]})
+  print(result)
+  ```
+  python -m dexdemo mcp 的 tools/list 和 worker 使用相同 schema。discover_skills 返回注册及当前资格，旧运动的 executable=null 表示还需逐动作检查。安全门控以执行时检查为准。原脚本仍显式走旧接口。
+- .venv/bin/python -m pytest -q tests/test_acquire_skill.py 初始 7 项失败（P2-red.log），另补 real 模式拒绝和 discovery，最终 9 项通过。取消时保守锁存，即使尚在规划也不自动恢复。
+- 限制：只验证 legacy_mock 的 stable_hold。姿态改变会影响候选，但 yaw 未驱动腕关节，尖端校正是固定朝向偏移。无动力学、真实 IK、开合功能或独立硬件证据。P2 保留原脚本和已门控细粒度入口。
+- scripts/verify_workspace.sh demo，90 passed in 62.64s (0:01:02)，脚本 15 步完成，右侧容器放置验证成功，无锁存。见 evidence/P2.log。

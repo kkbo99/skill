@@ -28,7 +28,7 @@ class Registry:
             if v is None and "null" in rule["type"]:
                 continue
             if rule["type"] == "array":
-                if not isinstance(v, list) or not 1 <= len(v) <= 16 or any(
+                if not isinstance(v, list) or not rule["minItems"] <= len(v) <= rule["maxItems"] or any(
                         not isinstance(x, str) or x not in rule["items"]["enum"] for x in v):
                     return False
             elif not isinstance(v, str) or not v.strip() or len(v) > 1024 or v not in rule.get("enum", [v]):

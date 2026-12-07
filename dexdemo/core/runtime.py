@@ -33,6 +33,16 @@ class Runtime:
         with self.lock:
             self.store.phase(self.active, status)
 
+    def lifecycle(self, plugin, req, snapshot, plan, validate, execute, observe):
+        plugin.check(snapshot, req)
+        proposal = plugin.plan(plan, req)
+        self.phase("validating")
+        checked = validate(proposal)
+        self.phase("executing")
+        result = plugin.execute(execute, checked)
+        self.phase("verifying")
+        return plugin.verify(observe, result)
+
     def run(self, name, args=None, source="agent", request_id=None, image=False):
         b = self.bridge
         args = {} if args is None else args

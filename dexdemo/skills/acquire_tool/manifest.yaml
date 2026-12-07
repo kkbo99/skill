@@ -1,0 +1,7 @@
+name: acquire-tool
+entry: acquire_tool
+schema_version: "1.0"
+backend: legacy_mock
+modes: [mock]
+tool_id: tweezers_01
+functions: [stable_hold]

@@ -1,0 +1,121 @@
+FFFFFFF                                                                  [100%]
+=================================== FAILURES ===================================
+___________________________ test_acquire_and_replay ____________________________
+
+make = <function make.<locals>.build at 0x109e65260>
+
+    def test_acquire_and_replay(make):
+        c = make(hold=False, tool_pose=(.36, .09, -.35))
+>       assert "acquire_tool" in {s["name"] for s in tool_schemas()}
+E       AssertionError: assert 'acquire_tool' in {'approach_target', 'cancel_operation', 'estimate_tool_tcp', 'execute_tool_acquisition', 'fine_align', 'get_operation_status', ...}
+
+tests/test_acquire_skill.py:11: AssertionError
+_______________________ test_fail_before_motion[kwargs0] _______________________
+
+make = <function make.<locals>.build at 0x109e653a0>
+kwargs = {'missing_tool': True}
+
+    @pytest.mark.parametrize("kwargs", [{"missing_tool": True}, {"authorize": False}, {"hold": True}])
+    def test_fail_before_motion(make, kwargs):
+        c = make(**{"hold": False, **kwargs})
+        r = c.call("acquire_tool", ARGS)
+>       assert not r["ok"] and not r["verified"] and c.robot.arm_steps == 0
+                                   ^^^^^^^^^^^^^
+E       KeyError: 'verified'
+
+tests/test_acquire_skill.py:27: KeyError
+_______________________ test_fail_before_motion[kwargs1] _______________________
+
+make = <function make.<locals>.build at 0x109e67060>
+kwargs = {'authorize': False}
+
+    @pytest.mark.parametrize("kwargs", [{"missing_tool": True}, {"authorize": False}, {"hold": True}])
+    def test_fail_before_motion(make, kwargs):
+        c = make(**{"hold": False, **kwargs})
+        r = c.call("acquire_tool", ARGS)
+>       assert not r["ok"] and not r["verified"] and c.robot.arm_steps == 0
+                                   ^^^^^^^^^^^^^
+E       KeyError: 'verified'
+
+tests/test_acquire_skill.py:27: KeyError
+_______________________ test_fail_before_motion[kwargs2] _______________________
+
+make = <function make.<locals>.build at 0x109e671a0>, kwargs = {'hold': True}
+
+    @pytest.mark.parametrize("kwargs", [{"missing_tool": True}, {"authorize": False}, {"hold": True}])
+    def test_fail_before_motion(make, kwargs):
+        c = make(**{"hold": False, **kwargs})
+        r = c.call("acquire_tool", ARGS)
+>       assert not r["ok"] and not r["verified"] and c.robot.arm_steps == 0
+                                   ^^^^^^^^^^^^^
+E       KeyError: 'verified'
+
+tests/test_acquire_skill.py:27: KeyError
+_________________ test_failed_contact_and_unsupported_function _________________
+
+make = <function make.<locals>.build at 0x109e67380>
+
+    def test_failed_contact_and_unsupported_function(make):
+        c = make(hold=False, tool_failures=1)
+        assert not c.call("acquire_tool", dict(ARGS, required_functions=["squeeze"]))["ok"]
+        assert c.robot.arm_steps == 0
+        r = c.call("acquire_tool", ARGS)
+>       assert r["reason"] == "tool_grasp_failed" and not r["verified"]
+E       AssertionError: assert ('unknown skill or arguments' == 'tool_grasp_failed'
+E         
+E         - tool_grasp_failed
+E         + unknown skill or arguments)
+
+tests/test_acquire_skill.py:35: AssertionError
+__________________________ test_cancel_while_planning __________________________
+
+make = <function make.<locals>.build at 0x109e674c0>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10b52ded0>
+
+    def test_cancel_while_planning(make, monkeypatch):
+        c = make(hold=False)
+        entered, resume = threading.Event(), threading.Event()
+        capture = c.vision.capture_image
+    
+        def delayed():
+            entered.set()
+            resume.wait(3)
+            return capture()
+    
+        monkeypatch.setattr(c.vision, "capture_image", delayed)
+        result = {}
+        t = threading.Thread(target=lambda: result.update(c.call("acquire_tool", ARGS, request_id="cancel")))
+        t.start()
+        try:
+>           assert entered.wait(1)
+E           assert False
+E            +  where False = wait(1)
+E            +    where wait = <threading.Event at 0x10b4d3890: unset>.wait
+
+tests/test_acquire_skill.py:54: AssertionError
+__________________ test_verifier_requires_new_visual_evidence __________________
+
+make = <function make.<locals>.build at 0x109e67ba0>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10b4afb50>
+
+    def test_verifier_requires_new_visual_evidence(make, monkeypatch):
+        c = make(hold=False)
+        capture = c.vision.capture_image
+        old = capture()
+        monkeypatch.setattr(c.vision, "capture_image", lambda: old if c.robot.tool_in_hand else capture())
+        r = c.call("acquire_tool", ARGS)
+>       assert c.robot.tool_in_hand and not r["verified"] and not r["ok"]
+E       assert (False)
+E        +  where False = <dexdemo.adapters.mock.MockRobotAdapter object at 0x108d176d0>.tool_in_hand
+E        +    where <dexdemo.adapters.mock.MockRobotAdapter object at 0x108d176d0> = <dexdemo.control.Control object at 0x108c75610>.robot
+
+tests/test_acquire_skill.py:71: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_acquire_skill.py::test_acquire_and_replay - AssertionError:...
+FAILED tests/test_acquire_skill.py::test_fail_before_motion[kwargs0] - KeyErr...
+FAILED tests/test_acquire_skill.py::test_fail_before_motion[kwargs1] - KeyErr...
+FAILED tests/test_acquire_skill.py::test_fail_before_motion[kwargs2] - KeyErr...
+FAILED tests/test_acquire_skill.py::test_failed_contact_and_unsupported_function
+FAILED tests/test_acquire_skill.py::test_cancel_while_planning - assert False
+FAILED tests/test_acquire_skill.py::test_verifier_requires_new_visual_evidence
+7 failed in 1.17s
