@@ -1,0 +1,20 @@
+# MOCK ONLY. Never copy these angles to real hardware.
+poses:
+  neutral:             {thumb_1: 0.0, thumb_2: 0.0, index_1: 0.0, index_2: 0.0, middle_1: 0.0, middle_2: 0.0}
+  tweezer_hold:        {thumb_1: 0.62, thumb_2: 0.52, index_1: 0.62, index_2: 0.52, middle_1: 0.62, middle_2: 0.52}
+  tweezer_open:        {thumb_1: 0.60, thumb_2: 0.50, index_1: 0.60, index_2: 0.50, middle_1: 0.60, middle_2: 0.50}
+  tweezer_half_closed: {thumb_1: 0.70, thumb_2: 0.60, index_1: 0.70, index_2: 0.60, middle_1: 0.70, middle_2: 0.60}
+  tweezer_closed:      {thumb_1: 0.80, thumb_2: 0.70, index_1: 0.80, index_2: 0.70, middle_1: 0.80, middle_2: 0.70}
+  tool_pregrasp: {index_1: 0.15, index_2: 0.15, middle_1: 0.15, middle_2: 0.15, thumb_1: 0.15, thumb_2: 0.15}
+  tool_acquisition: {index_1: 0.62, index_2: 0.52, middle_1: 0.62, middle_2: 0.52, thumb_1: 0.62, thumb_2: 0.52}
+  tool_stable_hold: {index_1: 0.6, index_2: 0.5, middle_1: 0.6, middle_2: 0.5, thumb_1: 0.6, thumb_2: 0.5}
+  tweezer_pressure_release: {index_1: 0.6, index_2: 0.5, middle_1: 0.6, middle_2: 0.5, thumb_1: 0.6, thumb_2: 0.5}
+tool_sensing:
+  contact_joints: [thumb_2, index_2, middle_2]
+  min_contact_effort: 0.05
+acquisition:
+  offsets: [0.0, 0.006, -0.006]
+  position_tolerance: 0.002
+  yaw_tolerance: 0.08
+  max_attempts: 3
+  max_tcp_bias: 0.015

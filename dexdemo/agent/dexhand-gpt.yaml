@@ -1,0 +1,9 @@
+# OpenRUA agent manifest. Unlike OpenRUA's bundled coding agents this one has no shell and no ROS
+# access: its only tools are the verified skills served by the control process.
+name: dexhand-gpt
+title: Dexterous Hand GPT
+default_model: gpt-6-astra
+whitelist: ['^api\.openai\.com$']
+token_env: OPENAI_API_KEY
+default_options: {effort: medium, max_steps: 60}
+entry_point: ./plugin.py

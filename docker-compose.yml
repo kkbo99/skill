@@ -1,0 +1,60 @@
+# Mock:  scripts/start_mock.sh      Real: scripts/start_real.sh (profile "real")
+name: dexdemo   # explicit: Compose cannot derive a name from a non-ASCII folder
+
+x-common: &common
+  image: dexterous-demo:${DEXDEMO_TAG:-v0.2}
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  # Robot side: skills and safety gateway. No API key, no network in mock mode.
+  control-mock:
+    <<: *common
+    command: [serve]
+    network_mode: none
+    volumes: ["mock-socket:/run/dexdemo", "./logs:/logs"]
+
+  # GPT side: no ROS network, no authorisation directory, no shell for the model.
+  agent-mock: &agent
+    <<: *common
+    profiles: [agent]
+    command: [run]
+    environment: &agent-env
+      OPENAI_API_KEY:
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      DEXDEMO_MODEL: ${DEXDEMO_MODEL:-}
+      DEXDEMO_EFFORT: ${DEXDEMO_EFFORT:-medium}
+      ROS_LOCALHOST_ONLY: "1"
+    volumes: ["mock-socket:/run/dexdemo", "./logs:/logs"]
+
+  control-real:
+    <<: *common
+    profiles: [real]
+    command: [serve]
+    network_mode: host
+    ipc: host                # Fast DDS shared memory with drivers on this machine
+    environment: &ros
+      DEXDEMO_CONFIG: /config
+      DEXDEMO_ALLOW_REAL: "1"
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      RMW_IMPLEMENTATION: ${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}
+    volumes: ["real-socket:/run/dexdemo", "real-auth:/run/dexdemo-auth", "${DEXDEMO_REAL_CONFIG:-./config/real}:/config:ro", "./logs:/logs"]
+
+  # Human terminal for calibration and authorisation.
+  operator:
+    <<: *common
+    profiles: [operator]
+    network_mode: host
+    ipc: host
+    environment: *ros
+    volumes: ["real-auth:/run/dexdemo-auth", "${DEXDEMO_REAL_CONFIG:-./config/real}:/config", "./logs:/logs"]
+
+  agent-real:
+    <<: *agent
+    profiles: [agent]
+    volumes: ["real-socket:/run/dexdemo", "./logs:/logs"]
+
+volumes:
+  mock-socket:
+  real-socket:
+  real-auth:

@@ -1,0 +1,4 @@
+# Top-level pins; numpy, opencv and pyyaml come from the ROS distribution's apt packages.
+openrua==0.33.3
+openai==3.65.0
+pytest==9.2.0

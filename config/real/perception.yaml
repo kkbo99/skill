@@ -1,0 +1,24 @@
+# REAL ROBOT TEMPLATE. Intrinsics come from CameraInfo, extrinsics from TF (base <- optical frame).
+camera: {type: ros2, image_topic: null, info_topic: null, max_wait_s: 2.0}
+objects:                       # re-tune under the real lighting
+  red:    {hsv: [[[0, 120, 80], [8, 255, 255]], [[172, 120, 80], [179, 255, 255]]]}
+  green:  {hsv: [[[45, 100, 60], [80, 255, 255]]]}
+  yellow: {hsv: [[[22, 120, 90], [35, 255, 255]]]}
+object_area_px: [150, 4000]
+object_center_height: null     # metres above the base-frame origin
+container: {hsv: [[[100, 120, 60], [125, 255, 255]]], min_area_px: 10000}
+tips: {hsv: [[[140, 100, 80], [160, 255, 255]]], min_area_px: 25}   # put coloured tape on both tips
+grasp_distance: null
+moved_distance: null
+battery:
+  diameter: 0.020      # metres
+  thickness: 0.0032
+  table_z: 0.0
+  diameter_tolerance: 0.20  # fractional
+  radius_px: [7, 80]
+  min_axis_ratio: 0.72
+  max_saturation: 65
+tweezer:
+  handle_hsv: [[[84, 140, 100], [96, 255, 255]]]  # cyan marker at grip centre
+  min_area_px: 40
+  stand_z: 0.045       # base-frame height of grip and tip markers, metres

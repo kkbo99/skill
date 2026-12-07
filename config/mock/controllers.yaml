@@ -1,0 +1,2 @@
+# The mock needs no controllers.
+controllers: {}

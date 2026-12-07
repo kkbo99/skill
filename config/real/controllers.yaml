@@ -1,0 +1,11 @@
+# REAL ROBOT TEMPLATE. Find these names with scripts/check_ros2.sh.
+controllers:
+  hand_action: null            # control_msgs/action/FollowJointTrajectory
+  arm_action: null             # control_msgs/action/FollowJointTrajectory
+  joint_state_topics: null     # list of sensor_msgs/msg/JointState topics
+  estop_topic: null            # std_msgs/msg/Bool, published continuously
+  estop_ok_value: null         # the Bool value that means "e-stop released"
+  stop_service: null           # optional std_srvs/srv/Trigger called on every safety stop
+  cartesian_path_service: null # moveit_msgs/srv/GetCartesianPath, e.g. /compute_cartesian_path
+  moveit_group: null
+  tf_max_age_s: 0.2

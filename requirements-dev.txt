@@ -1,0 +1,4 @@
+numpy==2.4.6
+opencv-python-headless==5.1.0.95
+pyyaml==6.0.4
+-r docker/requirements.txt

@@ -1,0 +1,14 @@
+# REAL ROBOT TEMPLATE. Recorded with scripts/calibrate_hand.sh record-pose; do not invent angles.
+poses:
+  neutral: null
+  tweezer_hold: null
+  tweezer_open: null
+  tweezer_half_closed: null
+  tweezer_closed: null
+  tool_pregrasp: null
+  tool_acquisition: null
+  tool_stable_hold: null
+  tweezer_pressure_release: null
+tool_sensing:
+  contact_joints: null         # joints whose effort proves the fingers press on the tweezers
+  min_contact_effort: null     # below this in any of them = tool lost

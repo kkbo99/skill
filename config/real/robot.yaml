@@ -1,0 +1,36 @@
+# REAL ROBOT TEMPLATE. Every null must be filled from the hardware documentation or by calibration.
+# While a value is null the safety gateway refuses the motion that needs it.
+mode: real
+frames: {base: null, tool_tip: null}   # tool_tip: TF frame at the midpoint of the tweezer tips
+hand:
+  dof: 6
+  joints: null             # all feedback names, including passive joints
+  actuated_joints: null    # only joints with their own actuator; coupled joints are left out
+  speed_scale: 0.1
+  position_tolerance: null # rad
+arm:
+  dof: null               # independent of hand DOF
+  joints: null
+limits:
+  joints: null             # <joint>: {lower: , upper: , velocity: , effort: }   hand AND arm
+  workspace: {min: null, max: null}    # metres, base frame, for the tweezer tip
+  tcp_speed: null          # m/s
+safety:
+  state_max_age_s: 0.2
+  tool_slip_samples: 3
+  # Add a skill only after a person verified it on this robot. Known names: single_joint, hold_tool,
+  # release_tool, open_tweezer, close_tweezer, release_pressure, move_tcp
+  verified_skills: []
+motion:                    # metres; heights are above the base-frame origin
+  travel_speed: null
+  fine_speed: null
+  hover_height: null
+  travel_height: null
+  grasp_height: null
+  place_height: null
+  lift_shift: null
+  align_tolerance: null
+  align_gain: 0.5
+  align_max_step: 0.002
+  align_max_iterations: 25
+  max_grasp_attempts: 2

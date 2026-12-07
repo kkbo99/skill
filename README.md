@@ -1,0 +1,62 @@
+# Dexterous Hand Agent Demo V0.2
+
+默认从空手启动。机器人通过相机定位支架上的被动镊子，用六自由度灵巧手取镊，测量尖端偏差，再对准、夹取和搬运无电纽扣电池仿真件。默认指定区域为右侧容器，可在 Mock 配置中修改。
+
+> **只在 Mock 和假 ROS2 机器人上验证过，从未连接真机。** 见 [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md)。
+
+## 机器人配置
+
+默认 Mock 使用三轴平移平台和六自由度灵巧手。为回归测试，拇指、食指和中指各模拟两个独立动作轴。真机仅确认手部六自由度，机械臂自由度、执行器数量、关节映射与全部握姿均待标定。
+
+`get_robot_status.dimensions` 分别报告手部自由度、机械臂自由度、手部反馈数量和独立动作轴数量。Docker 构建时加载同一套 YAML 并核验握姿维度。更新镜像后请重新创建控制容器。
+
+## 快速开始（Mock）
+
+```bash
+scripts/build.sh
+scripts/run_tests.sh
+scripts/start_mock.sh --scripted
+```
+
+`--scripted` 用离线脚本替代 GPT，只检验软件链路。使用真实 GPT：把 `.env.example` 复制为 `.env`，填写 `OPENAI_API_KEY`，然后：
+
+```bash
+scripts/check_api.sh
+scripts/start_mock.sh "拿起镊子，夹取桌面上的纽扣电池，并将它放到右侧容器。"
+```
+
+注入故障（离线）：`scripts/start_mock.sh --scripted --faults '{"grasp_slips": 1}'`。可用故障：`grasp_slips`、`missing_objects`、`tool_slip_at_arm_step`、`comm_loss_at_arm_step`。
+
+本地镜像为 `dexterous-demo:v0.2`。如需离线迁移，运行 `scripts/export_image.sh` 生成当前架构的归档和校验和。
+
+## 可复现实验
+
+```bash
+scripts/start_mock.sh --scripted --faults '{"tool_pose":[0.32,0.09,0.35],"battery_xy":[0.45,-0.05],"tool_failures":1}'
+scripts/start_mock.sh --scripted --faults '{"transport_slip":true}'
+```
+
+第一条应重新选握点并验证放置，第二条应中止。位置单位为米，偏航角单位为弧度。电池直径、厚度、检测阈值和支架平面在 `config/mock/perception.yaml`，起始关节、已知障碍、对准阈值在 `config/mock/robot.yaml`，功能握姿和重试上限在 `config/mock/poses.yaml`。彩球只用于回归。
+
+## 脚本
+
+| 脚本 | 作用 |
+|---|---|
+| `build.sh` | 构建镜像；可设 `ROS_DISTRO=humble`、`PLATFORM=linux/amd64` |
+| `check_api.sh` | 真实检查模型权限、图像输入、工具调用 |
+| `start_mock.sh` | Mock 任务 |
+| `check_ros2.sh` | 只读 ROS2 诊断，在连接机器人的 Linux 机器上运行 |
+| `calibrate_hand.sh` | 人工标定、分级验收、运动授权 |
+| `start_real.sh` | 旧版调试入口。V0.2 自主取镊和电池运动在 real 模式下拒绝执行 |
+| `run_tests.sh` / `export_image.sh` | 容器内测试 / 导出镜像 |
+
+## 设置
+
+- `DEXDEMO_MODEL`（默认 `gpt-6-astra`）、`DEXDEMO_EFFORT`（`none` 表示不发送该参数）、`OPENAI_BASE_URL`
+- `DEXDEMO_REAL_CONFIG`：真机配置目录（默认 `config/real`），挂载使用，改动后无需重建镜像
+- 日志在 `logs/`：`agent-*/events.jsonl`、`agent-*/result.json`、`control-*.jsonl`，名称带 `mock` 或 `real`
+- 容器以 uid 1000 运行；Linux 上 `logs/` 和真机配置目录需对它可写
+
+本地开发：`uv venv --python 3.11 .venv && uv pip install --python .venv/bin/python -r requirements-dev.txt`，然后 `.venv/bin/python -m pytest`。
+
+文档：[架构](ARCHITECTURE.md) · [真机接入](HARDWARE_INTEGRATION.md) · [测试报告](TEST_REPORT.md) · [DexUMI 复用报告](DEXUMI_REUSE_REPORT.md) · [计划](DEVELOPMENT_PLAN.md)
