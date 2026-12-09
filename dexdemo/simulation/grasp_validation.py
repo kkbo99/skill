@@ -150,6 +150,11 @@ def validate_grasp(scene, hand, candidate, *, close=True, preload=.025, drive=No
         from .contact_execution import oracle, WAIT
         if drive is None or drive.closing_steps != 550 or closure is None:
             raise ValueError("CTRL-01 requires the frozen drive and closure")
+    pair_parameters = {
+        tuple(sorted((int(m.pair_geom1[i]), int(m.pair_geom2[i])))):
+        (m.pair_dim[i], m.pair_friction[i])
+        for i in range(m.npair)
+    } if scene.independent_friction else {}
     progressive = hasattr(execution,"observe_rig")
     for index in range(END + (WAIT if execution is not None else 0) + (350 if progressive else 0) + 1):
         digits, support, load, depth, forbidden, records = contact_sample(rig, index)
@@ -160,6 +165,10 @@ def validate_grasp(scene, hand, candidate, *, close=True, preload=.025, drive=No
                 if (a in rig.object_geoms) == (b in rig.object_geoms):
                     continue
                 other = b if a in rig.object_geoms else a
+                if scene.independent_friction and (other in rig.hand_geoms or other in rig.support_geoms):
+                    dim, friction = pair_parameters[tuple(sorted((a, b)))]
+                    if contact.dim != dim or not np.allclose(contact.friction, friction, rtol=0., atol=1e-9):
+                        raise RuntimeError("realized contact disagrees with explicit pair")
                 if other in rig.hand_geoms:
                     observed_hand.add(float(contact.friction[0]))
                 elif other in rig.support_geoms:

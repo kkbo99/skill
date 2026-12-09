@@ -8,7 +8,7 @@ from dexdemo.simulation.contact_execution import ContactExecution, Observation, 
 
 def two_digits():
     return Observation(np.array([.5,.5,0.,0.,0.]),np.array([[.5,0,0],[-.5,0,0],[0,0,0],[0,0,0],[0,0,0]]),
-                       np.zeros(5),np.zeros(3),np.array([1.,0,0,0]),np.zeros(6),np.zeros(6),.49,0.,False)
+                       np.zeros(5),np.zeros(3),np.array([1.,0,0,0]),np.zeros(6),np.zeros(6),.49,0.,False,np.full(5,.8))
 
 
 def test_only_continuous_load_triggers_lift():
@@ -67,7 +67,7 @@ def test_wrong_region_and_palm_do_not_count():
     from dexdemo.simulation.contact_execution import oracle
     model=SimpleNamespace(body=lambda _: SimpleNamespace(name="rh_hand_base_link"),
                           geom_bodyid=[0,0,0],body_subtreemass=[.05])
-    data=SimpleNamespace(ctrl=np.zeros(6),actuator_length=np.zeros(6),actuator_force=np.zeros(6))
+    data=SimpleNamespace(contact=[None,None],ctrl=np.zeros(6),actuator_length=np.zeros(6),actuator_force=np.zeros(6))
     rig=SimpleNamespace(hand_geoms={0},allowed={1},model=model,data=data,drives=np.arange(6),tool=0)
     records=[(0,0,target,0,0,0,0,0,1,1,0,0,0,0,0,0) for target in (1,2)]
     result=oracle(rig,records,np.zeros(3),np.array([1,0,0,0]),0.,True)

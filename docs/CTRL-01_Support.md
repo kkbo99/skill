@@ -60,3 +60,5 @@ python -m pytest -q tests/test_ctrl01.py
 ```
 
 原始轨迹、资产和私人配置留在本地。关联 [#33](https://github.com/kkbo99/skill/issues/33)、[#16](https://github.com/kkbo99/skill/issues/16)、[#6](https://github.com/kkbo99/skill/issues/6)。
+
+后续 PHY-01 对照发现，纳入实际启用的扭转摩擦后，固定候选的部分六维快照可行。原固定候选在摩擦 0.8 的完整动力学结果仍为失败。独立重优化的三条轨迹在同摩擦下通过，复验状态和摩擦诊断见[接触物理报告](PHY-01_Contact_Physics.md)。
