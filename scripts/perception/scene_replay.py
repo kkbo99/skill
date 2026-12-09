@@ -13,7 +13,7 @@ import numpy as np
 from dexdemo.core.task_spec import TaskSpec
 from dexdemo.perception.geometry import DEFAULT_DEPTH_RANGE, DepthRange, Surface
 from dexdemo.perception.scene_geometry import (
-    GEOMETRY_EVIDENCE_SCHEMA, InstanceMask, SceneGeometry, geometry_version, planning_states,
+    GEOMETRY_EVIDENCE_SCHEMA, InstanceMask, SceneGeometry, geometry_version,
 )
 from scripts.perception.reconstruct import observation_pairs
 
@@ -93,15 +93,14 @@ def write_snapshot(output, frame, task, elapsed_ms, backend, *, depth_ranges_m=N
     cv2.putText(image, "100 mm", (512, 390), cv2.FONT_HERSHEY_SIMPLEX,
                 .40, (41, 35, 29), 1, cv2.LINE_AA)
     save_png(output / "geometry.png", image)
-    states = planning_states(frame) if frame.source == "semantic_prediction" else ()
     report = dict(schema="perception-scene-1", geometry_evidence_schema=GEOMETRY_EVIDENCE_SCHEMA, base=frame.base, clock=frame.clock,
                   scene_version=frame.scene_version, stamp_ns=frame.stamp_ns, source=frame.source,
                   nodes=nodes, edges=frame.edges, stereo=frame.stereo, rejections=frame.rejections,
                   geometry_ms=elapsed_ms, surface_backend=backend,
                   arch01=dict(task=task.model_dump(mode="json"),
-                              candidate_objects=[s.model_dump(mode="json", exclude_none=True) for s in states],
-                              readiness="pose_unknown" if states else
-                              ("no_visible_objects" if frame.source == "semantic_prediction" else "fixture_only")))
+                              candidate_objects=[],
+                              readiness=("occupancy_evidence_required" if frame.source == "semantic_prediction"
+                                         else "fixture_only")))
     if depth_ranges_m is not None:
         report["depth_ranges_m"] = depth_ranges_m
     (output / "graph.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")

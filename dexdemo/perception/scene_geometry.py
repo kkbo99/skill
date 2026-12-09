@@ -4,6 +4,7 @@ from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from itertools import combinations
 import json
+from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy.spatial import cKDTree
@@ -12,7 +13,11 @@ from dexdemo.core.task_spec import ObjectState, TaskSpec
 from .geometry import (
     DEFAULT_DEPTH_RANGE, DepthRange, FusionResult, MetricDepthError, Surface, TaskReconstruction, reconstruct,
 )
-from .rgbd import RGBDPair, array_digest, observation_digest
+from .rgbd import RGBDPair, array_digest, measured_depth_at, observation_digest
+
+
+if TYPE_CHECKING:
+    from .active_evidence import ActiveEvidenceProvider
 
 
 SOURCES = frozenset({"semantic_prediction", "oracle_fixture", "test_fixture"})
@@ -121,6 +126,30 @@ class SceneNode:
 
 
 @dataclass(frozen=True)
+class SpatialNodeEvidence:
+    """Read-only disposition of an existing instance for an occupancy publication."""
+    instance: str
+    revision: int
+    geometry_version: str
+    status: str
+    invalidates_reconstruction: bool
+    observed_ns: int
+    keys: tuple
+
+
+def spatially_occluded(points, views, config):
+    hidden = np.zeros(len(points), bool)
+    visible = np.zeros(len(points), bool)
+    for frame, depth in views:
+        optical_z, measured = measured_depth_at(frame, depth, points)
+        valid = np.isfinite(measured)
+        in_front = measured + config.depth_margin_m < optical_z
+        hidden |= valid & in_front
+        visible |= valid & ~in_front
+    return bool(len(points) and np.mean(hidden & ~visible) >= .6)
+
+
+@dataclass(frozen=True)
 class SceneFrame:
     base: str
     clock: str
@@ -188,11 +217,14 @@ class SceneGeometry:
 
     def __init__(self, *, task: TaskSpec, kinds, source="semantic_prediction",
                  policy=AssociationPolicy(), max_age_ns=250_000_000, stationary_scene=False,
-                 surface_backend=None, depth_ranges=None):
+                 surface_backend=None, depth_ranges=None,
+                 active_evidence: "ActiveEvidenceProvider | None" = None):
         if (source not in SOURCES or type(max_age_ns) is not int or max_age_ns <= 0
                 or type(stationary_scene) is not bool):
             raise ValueError("invalid geometry source, age or stationary-scene flag")
         self.task = task
+        self._task_content = task.model_dump(mode="json")
+        self._active_evidence = active_evidence
         self.kinds = dict(kinds)
         for label, kind in self.kinds.items():
             ObjectState(instance=label, kind=kind, source="unknown", revision=0)
@@ -212,6 +244,43 @@ class SceneGeometry:
         self.binding = None
         self.stamp_ns = None
         self.current_frame = None
+
+    def spatial_evidence(self, graph, cells, pending_instances, touched_instances, fresh_free, views, config, previous):
+        """Annotate existing tracks; no occupancy result invents an object identity."""
+        result = []
+        labels = Counter(node.label for node in graph.nodes if node.status == "visible")
+        for node in graph.nodes:
+            instance = node.state.instance
+            history = next((item for item in previous.objects if item.instance == instance), None) if previous else None
+            keys = tuple(map(tuple, np.unique(np.floor(node.observed.xyz_m / config.resolution_m)
+                                             .astype(int), axis=0).tolist()))
+            prior_keys = history.keys if history is not None else keys
+            newly_free = [key for key in prior_keys if key in fresh_free and cells[key].state == "free"]
+            changed = bool(prior_keys) and len(newly_free) >= max(1, .25 * len(prior_keys))
+            # Without appearance evidence, geometry-only temporal IDs cannot
+            # certify identity after an unobserved same-class exchange.
+            ambiguous_identity = history is not None and labels[node.label] > 1
+            conflict = ambiguous_identity or any(key in cells and cells[key].state == "conflict" for key in keys)
+            pending = instance in pending_instances or any(
+                key in cells and cells[key].state == "pending" for key in keys)
+            invalidates = pending or instance in touched_instances or changed or conflict or node.status != "visible"
+            if conflict:
+                state = "conflict"
+            elif pending:
+                state = "pending"
+            elif node.status == "visible":
+                state = "visible"
+            elif changed:
+                state = "pending"
+            elif node.status == "stale":
+                state = "expired"
+            elif spatially_occluded(node.observed.xyz_m, views, config):
+                state = "occluded"
+            else:
+                state = "unobserved"
+            result.append(SpatialNodeEvidence(instance, node.state.revision, node.state.geometry_version,
+                                              state, invalidates, node.observed.stamp_ns, keys))
+        return tuple(result)
 
     def select_task_target(self, instance, *, revision):
         """Bind an explicitly selected live track to its existing TaskSpec subject."""
@@ -341,8 +410,37 @@ class SceneGeometry:
         return self.current_frame
 
 
-def planning_states(frame: SceneFrame) -> tuple[ObjectState, ...]:
-    """Reuse the ARCH-01 wire types and keep fixture observations outside planning."""
+def planning_states(frame: SceneFrame, *, occupancy=None, occupancy_version=None,
+                    now_ns: int | None = None) -> tuple[ObjectState, ...]:
+    """Export only live perception candidates; the caller still needs Control authorization."""
     if frame.source != "semantic_prediction":
         raise ValueError("fixture geometry is for diagnostics only")
-    return tuple(n.state for n in frame.nodes if n.status == "visible")
+    if not frame.is_current:
+        raise ValueError("scene_frame_stale")
+    if occupancy is None or occupancy_version is None or type(now_ns) is not int:
+        raise ValueError("current_occupancy_evidence_required")
+    snapshot = occupancy.verify_scene(frame, occupancy_version, now_ns=now_ns)
+    if (snapshot.base, snapshot.clock, snapshot.scene_version, snapshot.source) != (
+            frame.base, frame.clock, frame.scene_version, frame.source):
+        raise ValueError("occupancy_scene_mismatch")
+    max_age = min(frame._owner.max_age_ns, snapshot.config.max_age_ns)
+    if not 0 <= now_ns - frame.stamp_ns <= max_age:
+        raise ValueError("scene_observation_expired")
+    spatial = {node.instance: node for node in snapshot.objects}
+    candidates = []
+    for node in frame.nodes:
+        evidence = spatial.get(node.state.instance)
+        if (node.status != "visible" or evidence is None or evidence.status != "visible"
+                or evidence.invalidates_reconstruction
+                or (evidence.revision, evidence.geometry_version, evidence.observed_ns) != (
+                    node.state.revision, node.state.geometry_version, node.observed.stamp_ns)
+                or not node.view_evidence
+                or any(not 0 <= now_ns - view.stamp_ns <= max_age for view in node.view_evidence)
+                or not 0 <= now_ns - evidence.observed_ns <= max_age):
+            continue
+        states = {snapshot.query(key) for key in evidence.keys}
+        if "occupied" in states and not states.intersection({"pending", "conflict", "expired"}):
+            candidates.append(node.state)
+    if not frame.is_current or occupancy.current is not snapshot:
+        raise ValueError("planning_evidence_superseded")
+    return tuple(candidates)

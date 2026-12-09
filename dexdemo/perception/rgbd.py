@@ -93,6 +93,21 @@ def observation_digest(frame: RGBDFrame):
     return sha256(json.dumps([metadata, parts], ensure_ascii=True).encode("ascii")).hexdigest()
 
 
+def measured_depth_at(frame: RGBDFrame, depth, world_points):
+    """Return projected-point and nearest-pixel optical depths; NaN is unknown."""
+    optical = (world_points - frame.T_base_optical[:3, 3]) @ frame.T_base_optical[:3, :3]
+    z = optical[:, 2]
+    indices = np.flatnonzero(z > 0.)
+    projected = optical[indices] @ frame.K.T
+    pixels = projected[:, :2] / projected[:, 2, None]
+    size = np.asarray(depth.shape[::-1])
+    inside = np.all((pixels >= -.5) & (pixels < size - .5), axis=1)
+    u, v = np.floor(pixels[inside] + .5).astype(int).T
+    measured = np.full(len(z), np.nan)
+    measured[indices[inside]] = depth[v, u]
+    return z, measured
+
+
 def save_observation(path, frame: RGBDFrame):
     np.savez_compressed(path, schema_version="rgbd-1",
                         **{field.name: getattr(frame, field.name) for field in fields(RGBDFrame)})

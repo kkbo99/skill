@@ -1,0 +1,98 @@
+{
+  "schema_version": "spec40-capture-1",
+  "resolution": [320, 240],
+  "fovy_deg": 54,
+  "camera_aim_m": [0.0, 0.0, 0.075],
+  "camera_views": [
+    [-90, 0.48, 0.21], [-45, 0.48, 0.24], [0, 0.46, 0.23], [45, 0.48, 0.29],
+    [90, 0.48, 0.24], [135, 0.48, 0.22], [180, 0.47, 0.25], [-135, 0.44, 0.38]
+  ],
+  "candidate_stamp_ns": 100000000,
+  "oracle_spacing_m": 0.0025,
+  "cases": [
+    {
+      "id": "open_roi",
+      "split": "development",
+      "seed": 4001,
+      "target_id": "bench_insert",
+      "target_label": "bench insert",
+      "roi_lower_m": [-0.075, -0.065, 0.040],
+      "roi_upper_m": [0.075, 0.045, 0.120],
+      "target": [
+        {"type": "box", "size": [0.060, 0.040, 0.030], "pos": [0.0, 0.0, 0.030], "euler": [0.0, 0.0, 0.33]},
+        {"type": "cylinder", "size": [0.023, 0.012], "pos": [0.024, -0.008, 0.072]}
+      ],
+      "occluders": []
+    },
+    {
+      "id": "occluded_roi",
+      "split": "development",
+      "seed": 4002,
+      "target_id": "slotted_stock",
+      "target_label": "slotted stock",
+      "roi_lower_m": [0.015, -0.055, 0.015],
+      "roi_upper_m": [0.092, 0.100, 0.135],
+      "target": [
+        {"type": "box", "size": [0.065, 0.048, 0.026], "pos": [0.012, 0.020, 0.026]},
+        {"type": "box", "size": [0.016, 0.041, 0.026], "pos": [0.053, 0.020, 0.077]}
+      ],
+      "occluders": [
+        {"type": "box", "size": [0.152, 0.009, 0.105], "pos": [0.008, -0.120, 0.105]},
+        {"type": "box", "size": [0.038, 0.036, 0.055], "pos": [-0.145, 0.078, 0.055]}
+      ]
+    },
+    {
+      "id": "thin_asymmetric",
+      "split": "development",
+      "seed": 4003,
+      "target_id": "offset_fin",
+      "target_label": "offset fin",
+      "roi_lower_m": [0.008, -0.060, 0.025],
+      "roi_upper_m": [0.095, 0.075, 0.142],
+      "target": [
+        {"type": "box", "size": [0.066, 0.030, 0.006], "pos": [0.004, 0.009, 0.006]},
+        {"type": "box", "size": [0.057, 0.003, 0.053], "pos": [0.009, 0.013, 0.065], "euler": [0.0, 0.0, -0.46]},
+        {"type": "box", "size": [0.020, 0.020, 0.004], "pos": [0.050, -0.008, 0.118], "euler": [0.0, 0.0, -0.46]}
+      ],
+      "occluders": [
+        {"type": "box", "size": [0.039, 0.022, 0.044], "pos": [0.049, -0.069, 0.044]}
+      ]
+    },
+    {
+      "id": "blocked_endpoints",
+      "split": "development",
+      "seed": 4004,
+      "target_id": "recessed_puck",
+      "target_label": "recessed puck",
+      "roi_lower_m": [-0.074, -0.066, 0.024],
+      "roi_upper_m": [0.080, 0.077, 0.090],
+      "camera_workcell_m": [[-0.10, -0.53, 0.20], [0.10, -0.42, 0.36]],
+      "target": [
+        {"type": "cylinder", "size": [0.047, 0.027], "pos": [0.003, 0.010, 0.027]}
+      ],
+      "occluders": [
+        {"type": "box", "size": [0.120, 0.012, 0.095], "pos": [0.0, -0.113, 0.095]}
+      ]
+    },
+    {
+      "id": "offset_bearing_bridge",
+      "split": "holdout",
+      "seed": 4011,
+      "target_id": "bearing_bridge",
+      "target_label": "bearing bridge",
+      "roi_lower_m": [-0.100, 0.005, 0.024],
+      "roi_upper_m": [0.052, 0.110, 0.177],
+      "target": [
+        {"type": "box", "size": [0.044, 0.030, 0.010], "pos": [-0.042, 0.029, 0.010], "euler": [0.0, 0.0, 0.62]},
+        {"type": "capsule", "size": [0.013, 0.048], "pos": [-0.044, 0.033, 0.068], "euler": [0.20, -0.31, 0.0]},
+        {"type": "box", "size": [0.058, 0.015, 0.011], "pos": [-0.011, 0.024, 0.112], "euler": [0.10, 0.05, -0.42]},
+        {"type": "cylinder", "size": [0.018, 0.028], "pos": [0.031, 0.009, 0.116], "euler": [1.17, 0.25, 0.18]}
+      ],
+      "occluders": [
+        {"type": "box", "size": [0.076, 0.009, 0.069], "pos": [-0.038, -0.092, 0.069], "euler": [0.0, 0.0, -0.21]},
+        {"type": "box", "size": [0.020, 0.057, 0.065], "pos": [0.099, -0.011, 0.065], "euler": [0.0, 0.0, 0.35]},
+        {"type": "cylinder", "size": [0.025, 0.032], "pos": [-0.128, 0.084, 0.032]}
+      ]
+    }
+  ]
+}

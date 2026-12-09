@@ -9,6 +9,9 @@
 | PER-01A | [双 RGB-D 与桌面重建](../PER-01A.md) · [SAM 3.1 图像实验](../PER-01A-SAM31.md) · [CPU 场景几何](../PER-01A-Scene-Geometry.md) |
 | 3D-SPEC-01 | [Open3D CPU 几何审计和对照](../3D-SPEC-01.md) |
 | 3D-SPEC-02 | [任务驱动多视角增量重建](../3D-SPEC-02.md) |
+| 3D-SPEC-03 | [动态三维占据与场景更新](../3D-SPEC-03.md) · [二轮整改](../3D-SPEC-03-Remediation.md) |
+| 3D-SPEC-04 | [任务不确定性与主动重观测](../3D-SPEC-04.md) · [二轮整改](../3D-SPEC-04-Remediation.md) |
+| 3D-SPEC 验收 | [四项视觉基础设施](../3D-SPEC-Acceptance.md) |
 | 资产与仿真环境 | [资产来源与校验](assets.md) |
 | 研发与验收 | [状态](STATUS.md) · [交接](HANDOFF.md) · [工程工作台 #3](https://github.com/kkbo99/skill/issues/3) |
 

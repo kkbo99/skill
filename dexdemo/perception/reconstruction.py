@@ -1,6 +1,6 @@
 """Task-scoped reconstruction sessions and observation-only geometry selection."""
 from copy import deepcopy
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from hashlib import sha256
 import json
 import platform
@@ -11,8 +11,8 @@ from scipy.spatial import cKDTree
 
 from dexdemo.core.task_spec import TaskSpec
 from .geometry import DEFAULT_DEPTH_RANGE, DepthRange, MetricDepthError, TaskReconstruction, reconstruct
-from .rgbd import array_digest, observation_digest
-from .scene_geometry import geometry_version
+from .rgbd import RGBDFrame, array_digest, observation_digest
+from .scene_geometry import SceneFrame, SceneNode, ViewEvidence, geometry_version
 
 
 EMPTY = np.empty((0, 3))
@@ -77,6 +77,16 @@ class Update:
     geometry_version: str | None = None
 
 
+@dataclass(frozen=True)
+class _AdmittedSceneView:
+    graph: SceneFrame
+    node: SceneNode
+    view: ViewEvidence
+    frame: RGBDFrame
+    calibration: str
+    record_digest: str
+
+
 class ReconstructionSession:
     """An in-memory session bound to one task target and calibration version."""
 
@@ -87,6 +97,7 @@ class ReconstructionSession:
                 or source not in {"semantic_prediction", "oracle_fixture", "test_fixture"}):
             raise ValueError("reconstruction requires a task target, calibration and explicit source")
         self.task = task
+        self._task_content = task.model_dump(mode="json")
         self.instance = instance
         self.calibration = calibration
         self.config = config
@@ -102,6 +113,7 @@ class ReconstructionSession:
         self._latest_rejection = None
         self._scene_owner = None
         self._instance_revision = None
+        self._admitted_views: list[_AdmittedSceneView] = []
         self._points = EMPTY
         self.volume = None
         if config.backend == "tsdf":
@@ -132,6 +144,24 @@ class ReconstructionSession:
                 elif node.state.revision > self._instance_revision:
                     return "instance_revision_pending"
         return self._invalid_reason
+
+    def apply_spatial_evidence(self, occupancy, version):
+        """Consume a current L3 proposal without issuing movement or changing Control state."""
+        snapshot = occupancy.verify(version)
+        if snapshot.source != self.source:
+            return self._reject("source_mismatch")
+        if self._binding is None:
+            return Update("no_reconstruction_evidence")
+        binding = (snapshot.base, snapshot.clock, snapshot.scene_version)
+        if binding != self._binding or snapshot.calibration != self.calibration:
+            return self._reject("spatial_epoch_changed", invalidate=True)
+        if snapshot.stamp_ns < self.records[-1]["stamp_ns"]:
+            return self._reject("stale_spatial_evidence")
+        related = next((node for node in snapshot.objects if node.instance == self.instance), None)
+        pending = any(event[3] == self.instance for event in snapshot.events)
+        if pending or (related is not None and related.invalidates_reconstruction):
+            return self._reject("spatial_instance_changed", invalidate=True)
+        return Update(None)
 
     @property
     def latest_rejection(self):
@@ -225,6 +255,8 @@ class ReconstructionSession:
                      (item.camera_id, item.local_id) == (frame.camera, mask.local_id)), None)
         if view is None or mask.label != node.label:
             return self._reject("scene_identity_mismatch")
+        if graph._owner._active_evidence is not None:
+            frame = replace(frame)
         if view.observation_digest != observation_digest(frame):
             return self._reject("scene_observation_mismatch")
         region = np.array(mask.mask, copy=True)
@@ -232,7 +264,7 @@ class ReconstructionSession:
             return self._reject("scene_mask_mismatch")
         evidence = dict(instance_revision=node.state.revision, **asdict(view))
         return self._ingest(frame, region, observation_id, stationary=stationary, calibration=calibration,
-                            now_ns=now_ns, scene_binding=(graph._owner, evidence))
+                            now_ns=now_ns, scene_binding=(graph, node, view, evidence))
 
     def ingest(self, frame, mask, observation_id, *, stationary, calibration=None, now_ns=None):
         self.current_reason
@@ -320,9 +352,13 @@ class ReconstructionSession:
                                  visible_geometry=geometry_version(surface, EMPTY),
                                  intrinsics=intrinsics, pose=digest(frame.T_base_optical), depth_range_m=asdict(bounds)))
         if scene_binding is not None:
-            self._scene_owner, evidence = scene_binding
+            graph, node, view, evidence = scene_binding
+            self._scene_owner = graph._owner
             self._instance_revision = evidence["instance_revision"]
             self.records[-1]["scene_view"] = evidence
+            if self._scene_owner._active_evidence is not None:
+                self._admitted_views.append(
+                    _AdmittedSceneView(graph, node, view, frame, self.calibration, digest(self.records[-1])))
         self._latest_rejection = None
         return Update(None, self.evidence_version())
 
