@@ -10,3 +10,5 @@ Accepted 条目继承历史规范里已确认的决策范围。Proposed 条目�
 - [ADR-W06 · 可验证仿真经验检索](06-simulation-retrieval.md) · Accepted（V0.3 ADR-08 分层；D 阶段实现待验收）
 - [ADR-W07 · 真实扫描与关节资产](07-real-assets.md) · Proposed
 - [ADR-W08 · 远程部署与隔离](08-remote-deployment.md) · Proposed（生产部署方案）
+
+- [09 版本化任务与规划契约](09-task-contract.md)

@@ -4,6 +4,8 @@ from dataclasses import dataclass
 import mujoco as mj
 import numpy as np
 
+from dexdemo.planning.arm_grasp import FingerClosure
+
 from .grasp_scene import APPROACH, LIFT, GraspModel
 
 
@@ -22,6 +24,22 @@ class GraspValidation:
     min_hold_digits: int
     max_penetration_m: float
     max_coupling_rad: float
+
+
+@dataclass(frozen=True)
+class WristDrive:
+    """Simulation-only settings in the O6 actuator transmission coordinates."""
+
+    gain_scale: float
+    torque_cap_nm: float
+    closing_steps: int = 550
+
+    def __post_init__(self):
+        if (not np.isfinite([self.gain_scale, self.torque_cap_nm]).all()
+                or min(self.gain_scale, self.torque_cap_nm) <= 0
+                or type(self.closing_steps) is not int
+                or not 1 <= self.closing_steps <= LIFT_START - CLOSE_START):
+            raise ValueError("invalid finite wrist drive limits or closing duration")
 
 
 def ramp(index, start, duration):
@@ -90,26 +108,57 @@ def bottom_height(rig):
     return min(lowest)
 
 
-def validate_grasp(scene, hand, candidate, *, close=True, preload=.025):
+def validate_grasp(scene, hand, candidate, *, close=True, preload=.025, drive=None, closure=None):
     """Run from a fresh separated initial state. Update only actuator targets."""
     if not np.isfinite(preload) or not 0 <= preload <= .15:
         raise ValueError("invalid preload in radians")
     rig = GraspModel(scene, hand, candidate.position, candidate.xyzw,
                      approach_axis=candidate.approach_axis)
     m, d = rig.model, rig.data
+    drive_columns = ("drive_tracking_error", "drive_velocity", "drive_accel",
+                     "drive_position_force", "drive_damping_force", "drive_force",
+                     "joint_actuator_load", "coupling_load")
+    if drive is not None:
+        ids = rig.drives
+        gear = m.actuator_gear[ids, 0]
+        if not np.all(abs(gear) == 1):
+            raise ValueError("wrist drive recording expects unit hinge transmissions")
+        m.actuator_forcelimited[ids] = True
+        m.actuator_forcerange[ids] = [-drive.torque_cap_nm, drive.torque_cap_nm]
+        m.actuator_gainprm[ids, 0] *= drive.gain_scale
+        m.actuator_biasprm[ids, 1] *= drive.gain_scale
+        m.actuator_biasprm[ids, 2] *= np.sqrt(drive.gain_scale)
+        active_dofs = rig.qadr[hand.drivers]
+    observed_hand, observed_support = set(), set()
     opening = np.asarray(candidate.opening)
     target = np.asarray(candidate.controls)
     goal = np.clip(target + preload*np.sign(target-opening), *hand.bounds.T)
+    if closure is not None:
+        if not isinstance(closure, FingerClosure):
+            raise ValueError("invalid fixed-palm closure")
+        closure.validate(opening, goal, hand.bounds, hand.names)
     rig.initialize_hand(opening, APPROACH)
     gap = min(mj.mj_geomDistance(m, d, a, b, .5, None)
               for a in rig.hand_geoms for b in rig.object_geoms)
     cols = ("time_s", "qpos", "qvel", "ctrl", "relative_m", "relative_wxyz", "object_z_m",
             "bottom_m", "wrist_m", "digits", "support_N", "hand_N", "depth_m", "forbidden_count", "coupling_rad", "warnings")
+    if drive is not None:
+        cols += drive_columns
     trace = {name: [] for name in cols}
     contacts = []
     for index in range(END + 1):
         digits, support, load, depth, forbidden, records = contact_sample(rig, index)
         contacts.extend(records)
+        if scene.support_friction is not None:
+            for contact in d.contact:
+                a, b = map(int, contact.geom)
+                if (a in rig.object_geoms) == (b in rig.object_geoms):
+                    continue
+                other = b if a in rig.object_geoms else a
+                if other in rig.hand_geoms:
+                    observed_hand.add(float(contact.friction[0]))
+                elif other in rig.support_geoms:
+                    observed_support.add(float(contact.friction[0]))
         rotation = d.xmat[rig.palm].reshape(3, 3)
         relative = rotation.T @ (d.xpos[rig.tool] - d.xpos[rig.palm])
         quat = np.empty(4)
@@ -120,13 +169,28 @@ def validate_grasp(scene, hand, candidate, *, close=True, preload=.025):
         values = (d.time, d.qpos.copy(), d.qvel.copy(), d.ctrl.copy(), relative, quat,
                   d.xpos[rig.tool, 2], bottom_height(rig), d.qpos[rig.wrist], digits, support, load, depth,
                   forbidden, coupling, d.warning.number.sum())
+        if drive is not None:
+            position = m.actuator_gainprm[ids, 0]*d.ctrl[ids] + m.actuator_biasprm[ids, 0]
+            position += m.actuator_biasprm[ids, 1]*d.actuator_length[ids]
+            damping = m.actuator_biasprm[ids, 2]*d.actuator_velocity[ids]
+            equality_force = np.where(d.efc_type == mj.mjtConstraint.mjCNSTR_EQUALITY, d.efc_force, 0.)
+            coupling_load = np.zeros(m.nv)
+            mj.mj_mulJacTVec(m, d, coupling_load, equality_force)
+            values += (d.ctrl[ids] - q[hand.drivers], d.qvel[active_dofs], d.qacc[active_dofs],
+                       position, damping, d.actuator_force[ids], d.qfrc_actuator[rig.qadr],
+                       coupling_load[rig.qadr])
         for name, value in zip(cols, values):
             trace[name].append(value)
         if index == END:
             break
-        progress = ramp(index, CLOSE_START, 550) if close else 0.
+        closing_steps = 550 if drive is None else drive.closing_steps
+        progress = ramp(index, CLOSE_START, closing_steps) if close else 0.
         height = APPROACH*(1-ramp(index, 150, 650)) + LIFT*ramp(index, LIFT_START, 650)
-        rig.command(opening + progress*(goal-opening), height)
+        if closure is None:
+            controls = opening + progress*(goal-opening)
+        else:
+            controls = closure.at((index-CLOSE_START)/closing_steps if close else 0.)
+        rig.command(controls, height)
         mj.mj_step(m, d)
         mj.mj_forward(m, d)
     trace = {key: np.asarray(values) for key, values in trace.items()}
@@ -134,6 +198,12 @@ def validate_grasp(scene, hand, candidate, *, close=True, preload=.025):
     trace["geom_names"] = np.array([m.geom(i).name or m.body(m.geom_bodyid[i]).name
                                     for i in range(m.ngeom)])
     trace["initial_gap_m"] = np.asarray(gap)
+    if scene.support_friction is not None:
+        trace["measured_hand_mu"] = np.array(sorted(observed_hand))
+        trace["measured_support_mu"] = np.array(sorted(observed_support))
+        if (not np.allclose(trace["measured_hand_mu"], scene.friction, rtol=0, atol=1e-9)
+                or not np.allclose(trace["measured_support_mu"], scene.support_friction, rtol=0, atol=1e-9)):
+            raise RuntimeError("observed contact friction disagrees with wrist policy")
     return evaluate_trace(trace, gap), trace
 
 

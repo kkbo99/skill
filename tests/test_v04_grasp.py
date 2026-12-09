@@ -126,3 +126,22 @@ def test_free_joint_must_belong_to_grasp_object():
                                '<geom type="sphere" size=".01" mass=".01"/></body></worldbody>')
     with pytest.raises(ValueError, match="object must remain a free body"):
         replace(scene, fixture_xml=fixture).build((0., 0., .35), (0., 0., 0., 1.))
+
+
+def test_phy_contact_policy_and_drive_trace():
+    from dataclasses import replace
+    from dexdemo.planning.dexterous_grasp import DexterousGraspPlanner
+    from dexdemo.simulation.grasp_validation import WristDrive, validate_grasp
+    from scripts.v04_grasp_benchmark import fixture
+
+    scene = replace(fixture("box"), support_friction=1.)
+    planner = DexterousGraspPlanner()
+    candidate = next(c for c in planner.plan(scene, budget=24, seed=0) if not c.failures)
+    _, trace = validate_grasp(scene, planner.hand, candidate,
+                             drive=WristDrive(gain_scale=.5, torque_cap_nm=2., closing_steps=550))
+    assert trace["drive_force"].shape[1] == 6
+    assert np.max(abs(trace["drive_force"])) <= 2. + 1e-10
+    assert trace["coupling_load"].shape[1] == 11
+    assert trace["drive_accel"].shape == trace["drive_force"].shape
+    np.testing.assert_allclose(trace["measured_support_mu"], [1.])
+    np.testing.assert_allclose(trace["measured_hand_mu"], [.8])

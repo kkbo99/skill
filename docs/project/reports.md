@@ -5,6 +5,7 @@
 | P0–P3 软件基线 | [基线](../BASELINE.md) · [分阶段验收](../ACCEPTANCE.md) · [Fake 协议](../PLANNING.md) |
 | P4 与 V0.4 验收 | [公开证据摘要](../evidence/review/robot-v04.md) |
 | V0.4 复现 | [阶段 A](../V0.4_Phase_A.md) · [B0 冻结扰动](../V0.4_B0.md) · [B1 七轴](../V0.4_B1.md) · [真实资产](../V0.4_Real_Assets.md) |
+| ARCH-01 | [任务绑定与同条件重放](../evidence/review/arch-01.md) |
 | 资产与仿真环境 | [资产来源与校验](assets.md) |
 | 研发与验收 | [状态](STATUS.md) · [交接](HANDOFF.md) · [工程工作台 #3](https://github.com/kkbo99/skill/issues/3) |
 

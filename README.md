@@ -8,6 +8,10 @@
 
 已有 V0.2 镜像时，运行 `scripts/verify_workspace.sh demo` 只读挂载当前源码、配置及测试。原版 `scripts/run_tests.sh` 只测镜像内文件。重新打包当前版本时先 `export DEXDEMO_TAG=v0.3`，再运行下方构建、测试和启动命令，保留 V0.2 镜像。新版 Compose 为 Control 日志新增专用卷，需要使用新版构建。Fake 协议探针与 legacy Mock 执行相互独立。真机取镊和电池运动保持禁用。
 
+## ARCH-01 任务契约
+
+七轴 MuJoCo 实验接入任务、Oracle 对象、可供性与候选快照绑定。见 [数据契约](docs/architecture/adr/09-task-contract.md) 和 [配对重放摘要](docs/evidence/review/arch-01.md)。
+
 ## V0.4 通用抓取
 
 [增量规范和基线审计](docs/V0.4_Incremental_Specification.md) · [阶段 A 结果及复现](docs/V0.4_Phase_A.md)

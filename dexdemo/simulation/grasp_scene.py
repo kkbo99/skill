@@ -34,11 +34,16 @@ class GraspScene:
     assets: tuple[tuple[str, bytes], ...] = ()
     target_joint: str = "tool_free"
     screen_load_kg: float | None = None
+    # Explicit sliding policy for the controlled wrist experiment only.
+    support_friction: float | None = None
 
     def __post_init__(self):
         if (not self.allowed_regions or len(set(self.allowed_regions)) != len(self.allowed_regions)
                 or not np.isfinite(self.friction) or self.friction <= 0 or self.source != "oracle_simulation"):
             raise ValueError("invalid oracle scene or contact parameters")
+        if self.support_friction is not None and (
+                not np.isfinite(self.support_friction) or self.support_friction < self.friction):
+            raise ValueError("max-mixed support friction must be at least hand-object friction")
 
     @classmethod
     def primitive(cls, shape, size, *, mass, friction, xy=(0., 0.), xyzw=None, obstacles=(), support_height=0.):
@@ -180,6 +185,16 @@ class GraspModel:
                                 if model.body_rootid[model.geom_bodyid[i]] == self.palm)
         tool_bodies = descendants(model, self.tool)
         self.object_geoms = tuple(int(i) for i in collision_geoms if tool_bodies[model.geom_bodyid[i]])
+        self.support_geoms = tuple(int(i) for i in collision_geoms
+                                   if i not in self.hand_geoms and i not in self.object_geoms
+                                   and not model.geom(i).name.startswith("obstacle_"))
+        if scene.support_friction is not None:
+            if (not self.support_geoms or
+                    np.min(model.geom_priority[list(self.support_geoms)]) <
+                    np.max(model.geom_priority[list(self.object_geoms)])):
+                raise ValueError("support friction policy would override existing contact priority")
+            model.geom_friction[list(self.hand_geoms + self.object_geoms), 0] = scene.friction
+            model.geom_friction[list(self.support_geoms), 0] = scene.support_friction
         self.allowed = tuple(model.geom(name).id for name in scene.allowed_regions)
         if not set(self.allowed) <= set(self.object_geoms):
             raise ValueError("allowed regions must be collidable object geoms")
