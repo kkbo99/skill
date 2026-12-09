@@ -30,7 +30,7 @@ def test_joint_execution_rejects_unreached_palm_target():
     from dexdemo.planning.dexterous_grasp import DexterousGraspPlanner
     from dexdemo.simulation.arm_grasp import P4_IK_SEED, ArmGraspScene
     from dexdemo.simulation.o6_grasp import O6Grasp
-    from scripts.v04_b1_benchmark import STARTS
+    from scripts.v04_b1_benchmark import STARTS, grasp_request, solve_grasp, validate_grasp
     from scripts.v04_grasp_benchmark import fixture
 
     hand = O6Grasp()
@@ -40,7 +40,12 @@ def test_joint_execution_rejects_unreached_palm_target():
     candidates = DexterousGraspPlanner().plan(scene, budget=72, seed=0)
     candidate = next(c for c in candidates if c.index == 2 and not c.failures)
     initial = P4_IK_SEED + STARTS["start_1"]
-    plan = rig.plan(candidate, initial, current_hand=(.11, 1.19, .38, .40, .32, .28), preload=.025)
+    controls = (.11, 1.19, .38, .40, .32, .28)
+    request = grasp_request(rig, "box", initial, controls)
+    plan, outcome = solve_grasp(rig, candidate, request, preload=.025)
+    validate_grasp(rig, request, outcome, plan)
+    with pytest.raises(ValueError, match="snapshot changed"):
+        validate_grasp(rig, request.model_copy(update={"arm_rad": (initial + .01).tolist()}), outcome, plan)
     result, trace = rig.run(plan, grasp_settle_s=.22)
     assert result.success
     np.testing.assert_array_equal(trace["qpos"][0, :7], initial)

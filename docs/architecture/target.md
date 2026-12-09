@@ -8,9 +8,9 @@ Diagram: Proposed
 
 ```mermaid
 flowchart LR
-    Agent[OpenRUA / Agent] -->|Skill 请求| Control[Control / Skill Runtime]
-    Control -->|场景快照和预算| Planner[认证 Planning Service]
-    Planner -->|候选轨迹和证据| Control
+    Agent[OpenRUA / Agent] -->|TaskSpec 与 Skill 请求| Control[Control / Skill Runtime]
+    Control -->|版本化请求与预算| Planner[认证 Planning Service]
+    Planner -->|绑定快照的候选与证据| Control
     Planner <-->|检索与适配| Library[Verified Experience Library]
     Control -->|独立复核后交门控| Robot[仿真或经授权的机器人]
     Robot -->|实时观测| Control

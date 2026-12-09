@@ -16,6 +16,7 @@
 - [dexdemo/config.py](../../dexdemo/config.py)
 - [dexdemo/control.py](../../dexdemo/control.py)
 - [dexdemo/core/contracts.py](../../dexdemo/core/contracts.py)
+- [dexdemo/core/task_spec.py](../../dexdemo/core/task_spec.py)
 - [dexdemo/core/operation_store.py](../../dexdemo/core/operation_store.py)
 - [dexdemo/core/registry.py](../../dexdemo/core/registry.py)
 - [dexdemo/core/runtime.py](../../dexdemo/core/runtime.py)
@@ -65,6 +66,7 @@
 
 ## tests
 
+- [tests/test_arch_01.py](../../tests/test_arch_01.py)
 - [tests/test_real_assets.py](../../tests/test_real_assets.py)
 - [tests/ros2/test_ros2_adapter.py](../../tests/ros2/test_ros2_adapter.py)
 - [tests/test_acquire_skill.py](../../tests/test_acquire_skill.py)

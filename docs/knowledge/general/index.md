@@ -5,3 +5,5 @@
 原始问题与教学记录待用户提供。
 
 [返回知识库](../index.md) · [源码与实验](../../project/reports.md)
+
+- [任务快照与计划绑定](task-snapshot.md)

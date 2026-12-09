@@ -5,14 +5,19 @@ from dataclasses import asdict
 from hashlib import sha256
 import json
 from pathlib import Path
-from time import perf_counter
+from time import perf_counter, time
 
 import mujoco as mj
 import numpy as np
 
+from dexdemo.core.task_spec import (
+    AffordanceRegion, FramePose, GraspProgram, ObjectState, PlanRequest, PlanResult,
+    Predicate, TaskSpec,
+)
+from dexdemo.planning.contracts import digest
 from dexdemo.planning.dexterous_grasp import Contact, GraspCandidate
 from dexdemo.simulation.arm_grasp import ARM_LIMITS, BASE_M, P4_IK_SEED, ArmGraspScene
-from dexdemo.simulation.arm_o6 import ARM
+from dexdemo.simulation.arm_o6 import ARM, URDF
 from dexdemo.simulation.o6 import ROOT
 from dexdemo.simulation.o6_grasp import O6Grasp
 from dexdemo.simulation.scene import Box
@@ -44,6 +49,65 @@ def serialize_plan(plan):
             for key, value in plan.items()}
 
 
+def grasp_request(rig, name, start, hand):
+    model = rig.model
+    fixture = rig.fixture
+    pose = model.qpos0[rig.object_start:rig.object_start+7]
+    fixture_version = digest({
+        "xml": fixture.fixture_xml,
+        "obstacles": [asdict(box) for box in fixture.obstacles],
+        "regions": list(fixture.allowed_regions),
+        "friction": fixture.friction,
+        "assets": [[name, sha256(data).hexdigest()] for name, data in fixture.assets],
+    })
+    robot_version = digest({
+        "arm_urdf": sha256(URDF.read_bytes()).hexdigest(),
+        "o6_model": sha256((ROOT / "o6_right.xml").read_bytes()).hexdigest(),
+        "mount": rig.mount.tolist(),
+        "base": model.body("base_link").pos.tolist(),
+        "velocity": rig.velocity.tolist(),
+        "gains": model.actuator_gainprm.tolist(),
+    })
+    timestamp = time()
+    task = TaskSpec(id=f"grasp-{name}", action="grasp", timeout_s=120.,
+                    goals=[Predicate(kind="held", subject=name, unit="bool")])
+    target = ObjectState(instance=name, kind="compliant" if name == "tweezers" else "rigid",
+                         source="oracle", revision=0, geometry_version=fixture_version,
+                         friction=fixture.friction, physics_source="assumed",
+                         pose=FramePose(parent="world", child=name, xyz_m=pose[:3].tolist(),
+                                        xyzw=np.roll(pose[3:], -1).tolist()))
+    arm_names = [model.joint(int(model.actuator_trnid[i, 0])).name for i in range(7)]
+    affordances = [AffordanceRegion(frame=name, region=region, action="grasp",
+                                    contact_policy="allowed", evidence="fixture_policy")
+                   for region in fixture.allowed_regions]
+    return PlanRequest(task=task, target=target, affordances=affordances,
+                       scene_version=fixture_version, robot_version=robot_version,
+                       arm_names=arm_names, arm_rad=np.asarray(start).tolist(), hand_names=list(rig.hand.names),
+                       hand_rad=np.asarray(hand).tolist(), captured_at_s=timestamp)
+
+
+def solve_grasp(rig, candidate, request, *, preload):
+    if request != grasp_request(rig, request.target.instance, request.arm_rad, request.hand_rad).model_copy(
+            update={"captured_at_s": request.captured_at_s}):
+        raise ValueError("planning snapshot changed")
+    try:
+        plan = rig.plan(candidate, request.arm_rad, current_hand=request.hand_rad, preload=preload)
+    except ValueError as error:
+        return None, PlanResult.for_request(request, failure=str(error))
+    payload = serialize_plan(plan) | {"palm_pose": FramePose(
+        parent="world", child="palm", xyz_m=list(candidate.position), xyzw=list(candidate.xyzw)
+    ).model_dump(mode="json")}
+    return plan, PlanResult.for_request(request, candidate=GraspProgram.model_validate(payload))
+
+
+def validate_grasp(rig, request, outcome, plan):
+    current = grasp_request(rig, request.target.instance, request.arm_rad, request.hand_rad)
+    outcome.require_current(current, time())
+    if (outcome.candidate is None
+            or outcome.candidate.model_dump(exclude={"palm_pose"}) != serialize_plan(plan)):
+        raise ValueError("candidate plan changed after planning")
+
+
 def run(case, output, archive=ARCHIVE):
     from dataclasses import replace
 
@@ -63,6 +127,7 @@ def run(case, output, archive=ARCHIVE):
     attempts = []
 
     def simulate(plan, row, close):
+        validate_grasp(rig, request, outcome, plan)
         result, arrays = rig.run(plan, close=close, grasp_settle_s=SETTLE)
         path = directory / f"{row['candidate']:02}_{row['preload_rad']:.3f}_{'close' if close else 'open'}.npz"
         np.savez_compressed(path, **arrays)
@@ -76,17 +141,20 @@ def run(case, output, archive=ARCHIVE):
         for preload in PRELOADS:
             row = dict(candidate=candidate.index, preload_rad=preload)
             start_time = perf_counter()
-            try:
-                plan = rig.plan(candidate, start, current_hand=hand_start, preload=preload)
-            except ValueError as error:
-                row.update(planning_failure=str(error), plan_seconds=perf_counter()-start_time)
+            request = grasp_request(rig, object_name, start, hand_start)
+            plan, outcome = solve_grasp(rig, candidate, request, preload=preload)
+            row["plan_result"] = outcome.model_dump(mode="json", exclude={"candidate"})
+            if outcome.failure:
+                row.update(planning_failure=outcome.failure, plan_seconds=perf_counter()-start_time)
                 attempts.append(row)
                 # An unreachable or initially blocked geometry is preload-independent.
-                if str(error) in ("InitialCollision", "NoJointPlan:KinematicUnreachable"):
+                if outcome.failure in ("InitialCollision", "NoJointPlan:KinematicUnreachable"):
                     break
                 continue
             row["plan_seconds"] = perf_counter()-start_time
             row["plan"] = serialize_plan(plan)
+            row["plan_request"] = request.model_dump(mode="json")
+            row["plan_palm_pose"] = outcome.candidate.palm_pose.model_dump(mode="json")
             row["physical"] = simulate(plan, row, True)
             attempts.append(row)
             if row["physical"]["success"]:
