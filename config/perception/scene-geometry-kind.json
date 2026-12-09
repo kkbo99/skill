@@ -1,0 +1,5 @@
+{
+  "cup": "rigid", "bowl": "rigid", "bottle": "rigid", "plate": "rigid",
+  "spoon": "rigid", "litter": "rigid", "lemon": "rigid", "tray": "rigid",
+  "bin": "rigid", "lid": "revolute"
+}

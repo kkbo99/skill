@@ -1,0 +1,6 @@
+{
+  "id": "inspect-cup",
+  "action": "grasp",
+  "goals": [{"kind": "held", "subject": "cup:1", "unit": "bool"}],
+  "timeout_s": 1.0
+}

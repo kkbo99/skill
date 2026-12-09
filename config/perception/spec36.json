@@ -1,0 +1,23 @@
+{
+  "schema": "spec36-matrix-1",
+  "calibration": "mujoco-spec36-optical-v1",
+  "resolution": [320, 240],
+  "reference_resolution": [480, 360],
+  "input_views": [[-55, 0.34, 0.24], [-24, 0.33, 0.18], [42, 0.36, 0.21], [-103, 0.30, 0.12]],
+  "reference_views": [[-90, 0.36, 0.07], [15, 0.34, 0.28], [78, 0.35, 0.23], [-133, 0.34, 0.23]],
+  "voxel_m": [0.001, 0.002, 0.003, 0.005, 0.01],
+  "tsdf": [[0.01, 0.03, 0.5], [0.005, 0.015, 0.5], [0.003, 0.012, 0.5], [0.003, 0.009, 1.5]],
+  "strategy": {"tolerance_m": 0.003, "min_coverage": 0.92, "loss_budget": 0.02, "min_view_consistency": 0.75},
+  "cases": [
+    {"id": "spoon", "split": "development", "layout": "dinner", "seed": 3601, "noise_m": 0.002, "dropout": 0.35,
+     "geometry": ["spoon_bowl_proxy"], "target": [0.151, -0.16, 0.067], "roi": [[0.126,-0.178,0.055],[0.178,-0.141,0.080]]},
+    {"id": "plate", "split": "development", "layout": "same_class", "seed": 3602, "noise_m": 0.001, "dropout": 0.10,
+     "geometry": ["plate_proxy"], "target": [-0.14, 0.09, 0.067], "roi": [[-0.226,0.004,0.055],[-0.054,0.176,0.085]]},
+    {"id": "handle", "split": "development", "layout": "dinner", "seed": 3603, "noise_m": 0.0007, "dropout": 0.05,
+     "geometry": ["tool_visual"], "target": [0.084,-0.009,0.103], "roi": [[0.073,-0.028,0.073],[0.106,0.017,0.14]]},
+    {"id": "occlusion", "split": "development", "layout": "occlusion", "seed": 3604, "noise_m": 0.001, "dropout": 0.10,
+     "geometry": ["tool_visual"], "target": [0.045,-0.005,0.10], "roi": [[-0.035,-0.066,0.058],[0.108,0.057,0.151]]},
+    {"id": "independent", "split": "holdout", "layout": "novel36_fixture", "seed": 3671, "noise_m": 0.001, "dropout": 0.18,
+     "geometry": ["unknown_foot", "unknown_arc", "unknown_plate"], "target": [-0.1,-0.03,0.100], "roi": [[-0.154,-0.069,0.052],[-0.051,0.01,0.160]]}
+  ]
+}

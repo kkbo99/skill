@@ -1,0 +1,2 @@
+-r requirements-assets.txt
+scipy==1.17.1

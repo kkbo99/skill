@@ -1,0 +1,99 @@
+{
+  "cases": [
+    {
+      "id": "tabletop",
+      "scene": "dinner",
+      "images": [
+        "00-fixed"
+      ],
+      "prompts": [
+        "cup",
+        "bottle",
+        "plate",
+        "spoon",
+        "cup handle",
+        "banana"
+      ]
+    },
+    {
+      "id": "two_cups",
+      "scene": "same_class",
+      "images": [
+        "00-wrist"
+      ],
+      "prompts": [
+        "cup"
+      ]
+    },
+    {
+      "id": "occluded_cup",
+      "scene": "occlusion",
+      "images": [
+        "00-fixed"
+      ],
+      "prompts": [
+        "cup"
+      ]
+    },
+    {
+      "id": "low_res_spoon",
+      "scene": "low_resolution",
+      "images": [
+        "00-wrist"
+      ],
+      "prompts": [
+        "spoon",
+        "stapler"
+      ]
+    },
+    {
+      "id": "hinged_container",
+      "scene": "hinged_lid",
+      "images": [
+        "00-fixed"
+      ],
+      "prompts": [
+        "trash can",
+        "trash can lid"
+      ]
+    },
+    {
+      "id": "holdout_bowl",
+      "scene": "holdout",
+      "images": [
+        "00-wrist"
+      ],
+      "prompts": [
+        "bowl"
+      ]
+    },
+    {
+      "id": "two_cup_track",
+      "scene": "same_class_sweep",
+      "images": [
+        "00-wrist",
+        "01-wrist",
+        "02-wrist",
+        "03-wrist",
+        "04-wrist",
+        "05-wrist",
+        "06-wrist",
+        "07-wrist",
+        "08-wrist",
+        "09-wrist",
+        "10-wrist",
+        "11-wrist",
+        "12-wrist",
+        "13-wrist",
+        "14-wrist",
+        "15-wrist",
+        "16-wrist",
+        "17-wrist"
+      ],
+      "prompts": [
+        "cup"
+      ],
+      "tracking": true
+    }
+  ]
+}
