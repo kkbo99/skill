@@ -32,7 +32,7 @@ class Batch:
         bounded(args.max_tasks, 1, 50, "task limit")
         bounded(args.max_retries, 0, 3, "retry limit")
         bounded(args.timeout, 1, 3600, "task seconds")
-        bounded(args.budget_seconds, 1, 14_400, "grant seconds")
+        bounded(args.budget_seconds, 1, 28_800, "grant seconds")
         bounded(args.hours, 1, 168, "grant hours")
         if (args.simulation_path or args.simulation_fixtures) and "simulation" not in args.tier:
             raise ValueError("declare the simulation tier to allow simulation paths")
@@ -145,6 +145,8 @@ class Batch:
         if plan["reasons"]:
             raise ValueError("; ".join(plan["reasons"]))
         approval["dependencies"] = [dependency["issue"] for dependency in plan["dependencies"]]
+        if "dependencies" in row and row["dependencies"] != approval["dependencies"]:
+            raise ValueError("catalog dependency set changed")
         return approval
 
     def run(self, args):
@@ -203,7 +205,8 @@ class Batch:
                 try:
                     approval = self.prepare(grant, version, task, issue, claims.get(str(issue.number)))
                     charge_time()
-                    cap = math.floor(worker.limit(grant["timeout_seconds"]))
+                    task_timeout = task.get("timeout_s", grant["timeout_seconds"])
+                    cap = math.floor(worker.limit(task_timeout))
                     timed = auth.reserve(grant, grant, issue.number, cap=cap)
                 except ValueError as exc:
                     audit["events"].append(event | {"status": "Skipped", "reason": str(exc)})

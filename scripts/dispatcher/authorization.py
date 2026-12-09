@@ -41,7 +41,7 @@ def simulation_path(path):
 
 def validate_task(task, issue, grant):
     required = {"issue", "version", "node_id", "tier", "stage", "brief", "paths"}
-    if not isinstance(task, dict) or required - task.keys() or task.keys() - required - {"expected", "check"}:
+    if not isinstance(task, dict) or required - task.keys() or task.keys() - required - {"expected", "check", "dependencies", "timeout_s"}:
         raise ValueError("manifest task has missing or unsupported fields")
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", str(task["stage"])):
         raise ValueError("invalid task stage")
@@ -66,6 +66,14 @@ def validate_task(task, issue, grant):
     if (not isinstance(paths, list) or not all(isinstance(path, str) for path in paths)
             or len(paths) != len(set(paths)) or len(paths) > 12):
         raise ValueError("invalid or excessive task paths")
+    if "timeout_s" in task and (type(task["timeout_s"]) is not int
+                                or not 1 <= task["timeout_s"] <= grant.get("timeout_seconds", 3600)):
+        raise ValueError("task timeout exceeds the grant or is invalid")
+    dependencies = task.get("dependencies", [])
+    if (not isinstance(dependencies, list)
+            or any(type(value) is not int or value < 1 or value == issue.number for value in dependencies)
+            or dependencies != sorted(set(dependencies))):
+        raise ValueError("invalid pinned dependency numbers")
     expected, check = task.get("expected"), task.get("check")
     if tier == "read":
         if paths or expected is not None or check is not None:
