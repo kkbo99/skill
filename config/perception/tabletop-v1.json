@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "camera_profiles": {"nominal": [320, 240], "low": [128, 96]},
+  "pairs": 2,
+  "wrist_slide_m": [0.0, 0.045],
+  "cases": [
+    {"id":"dinner","layout":"dinner","profile":"nominal","seed":1901,"dropout":0.0,"noise_m":0.0,"concepts":["plate","bowl","cup","spoon","trash","container"]},
+    {"id":"occlusion","layout":"occlusion","profile":"nominal","seed":1902,"dropout":0.0,"noise_m":0.0,"concepts":["cup"]},
+    {"id":"missing_depth","layout":"dinner","profile":"nominal","seed":1903,"dropout":0.35,"noise_m":0.002,"concepts":["spoon"]},
+    {"id":"same_class","layout":"same_class","profile":"nominal","seed":1904,"dropout":0.0,"noise_m":0.0,"concepts":["cup"]},
+    {"id":"holdout","layout":"holdout","profile":"nominal","seed":1905,"dropout":0.0,"noise_m":0.0,"concepts":["bowl","banana"]},
+    {"id":"low_resolution","layout":"dinner","profile":"low","seed":1906,"dropout":0.0,"noise_m":0.0,"concepts":["spoon","stapler"]},
+    {"id":"hinged_lid","layout":"hinged_lid","profile":"nominal","seed":1907,"dropout":0.0,"noise_m":0.0,"concepts":["bin","lid"]}
+  ]
+}

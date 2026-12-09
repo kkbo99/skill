@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "camera_profiles": {
+    "nominal": [
+      320,
+      240
+    ]
+  },
+  "pairs": 18,
+  "wrist_slide_m": [
+    0.0,
+    0.0025,
+    0.005,
+    0.0075,
+    0.01,
+    0.0125,
+    0.015,
+    0.0175,
+    0.02,
+    0.0225,
+    0.025,
+    0.0275,
+    0.03,
+    0.0325,
+    0.035,
+    0.0375,
+    0.04,
+    0.0425
+  ],
+  "cases": [
+    {
+      "id": "same_class_sweep",
+      "layout": "same_class",
+      "profile": "nominal",
+      "seed": 1931,
+      "dropout": 0,
+      "noise_m": 0,
+      "concepts": [
+        "cup"
+      ]
+    }
+  ]
+}

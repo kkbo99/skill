@@ -11,3 +11,19 @@
 ## 本分支 ARCH-01
 
 本分支接入 B1 数据契约，源码提交为 `07f667623b56a32a83550e9f6859eb81bea1e0c8`。原始实现 `0a729f4` 和原始交接 `69bf26a` 保留在本地，公开审查继承等内容契约 `cf26f0e` 并补上 benchmark 接入和重放报告。[决策记录](../architecture/adr/09-task-contract.md) · [复现和验收](../evidence/review/arch-01.md)
+
+## PER-01A Worker B
+
+feature/perception-v1 从本分支研究基线开始。双 RGB-D、冻结桌面矩阵、可见面几何与独立 Oracle 评估见 [PER-01A 报告](../PER-01A.md)。A100 隔离环境通过权重无关入口预检。模型权重与真实规划消费入口按 [#19](https://github.com/kkbo99/skill/issues/19) 跟踪。
+
+SAM 3.1 本地 checkpoint 来源与完整性已核验。图像实验、参数差异和待验证入口见 [SAM 3.1 实验](../PER-01A-SAM31.md)。
+
+CPU 场景几何增量完成双视角关联、任务体素、ObjectState 边界与离线工作台。原始 RGB-D 和 Oracle 夹具评估分别留存，详见 [CPU 场景几何](../PER-01A-Scene-Geometry.md)。正式模型与 GPU 项等待可用卡。
+
+3D-SPEC-01 [#35](https://github.com/kkbo99/skill/issues/35) 复用冻结双 RGB-D，验证可选 Open3D 0.19 CPU 投影、法向、ICP 拒绝与局部 TSDF。现有场景图的默认几何后端保留。复现、失败和 ARCH-01 旁表提案见 [3D-SPEC-01 报告](../3D-SPEC-01.md)。
+
+#35 独立审查整改覆盖双后端共享米制量程和完整派生几何版本。新证据置于审查增量包，原冻结矩阵与审查材料保留。兼容范围及复现命令见 [3D-SPEC-01 整改](../3D-SPEC-01-Remediation.md)。
+
+3D-SPEC-02 [#36](https://github.com/kkbo99/skill/issues/36) 新增任务点体素、局部可恢复 TSDF 会话与观测充分性策略。保留未知实例提前保留的失败。原始仿真、逐项指标及日志在独立私有证据包。复现见 [3D-SPEC-02](../3D-SPEC-02.md)。
+
+#36 二轮复审整改覆盖逐视角输入证据和会话失效隔离。冻结策略与负例保留。严格恢复的跨环境边界和复现见 [3D-SPEC-02 整改](../3D-SPEC-02-Remediation.md)。
