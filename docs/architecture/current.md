@@ -1,6 +1,6 @@
 # 现有架构
 
-本页以 `07f667623b56a32a83550e9f6859eb81bea1e0c8` 的提交树为准。B1 的原始实验基线为 `f4e957c`，随后提交的真实资产增量见 [真实资产报告](../V0.4_Real_Assets.md)。[模块注册表](module-registry.md) 记录实现和验收级别，[目标架构](target.md) 保留演进边界。
+本页以 `b65d56d0f3e3c16a2416d940122294630a36086f` 的提交树为准。B1 的原始实验基线为 `f4e957c`，随后提交的真实资产增量见 [真实资产报告](../V0.4_Real_Assets.md)。[模块注册表](module-registry.md) 记录实现和验收级别，[目标架构](target.md) 保留演进边界。
 
 更新当前架构时，在受影响的图、模块或说明旁链接对应 Issue 和验证证据。[GitHub Issues](https://github.com/kkbo99/skill/issues) 记录变更和验收流程，图表与证据保留对应源码版本。 [协作流程 #1](https://github.com/kkbo99/skill/issues/1)
 
@@ -8,7 +8,7 @@ ARCH-01 在 B1 仿真链上绑定任务、Oracle 物体、场景和关节初态�
 
 ## 功能架构
 
-Source commit: `07f667623b56a32a83550e9f6859eb81bea1e0c8`
+Source commit: `b65d56d0f3e3c16a2416d940122294630a36086f`
 
 ```mermaid
 flowchart LR
@@ -30,13 +30,18 @@ flowchart LR
     Assets[独立真实资产实验] -->|固定散列 / 场景组合| CPU
     CPU --> Mujoco[MuJoCo 接触和驱动积分]
     Mujoco --> Evidence[JSON / NPZ / 审计日志]
+    Observer[固定与 O6 腕部 MuJoCo 相机] --> RGBD[对齐 RGB-D 观测]
+    RGBD --> Reconstruct[CPU 可见点云与任务体素]
+    Observer --> Oracle[独立 Oracle 文件]
+    Reconstruct --> Evaluation[离线评估]
+    Oracle --> Evaluation
 ```
 
 独立复现入口为 [CLI](../../dexdemo/__main__.py)、[MCP](../../dexdemo/agent/mcp.py)、[Fake 探针](../../scripts/probe_planner.py) 和 [B1 benchmark](../../scripts/v04_b1_benchmark.py)。部署卷与进程权限见 [Compose](../../docker-compose.yml)。
 
 ## 数据流和运行时绑定
 
-Source commit: `07f667623b56a32a83550e9f6859eb81bea1e0c8`
+Source commit: `b65d56d0f3e3c16a2416d940122294630a36086f`
 
 ```mermaid
 flowchart TD
@@ -63,6 +68,12 @@ flowchart TD
 - [Fake 协议](../PLANNING.md) 支持异步 job、轮询、取消和快照绑定。协议成功返回静止候选，probe 复核后仍为候选。当前调用入口是独立探针。A/B0/B1 的 CPU 仿真候选与七轴执行走实验脚本，运行时不经过 Agent/Fake/ROS2。
 - [AssetRegistry](../../dexdemo/simulation/asset_registry.py) 在独立实验中按散列获取扫描和关节资产。[场景装配](../../dexdemo/simulation/real_asset_scene.py) 生成碰撞与视觉模型，并供腕台和布局探针使用。此路径与 Control 的 ROS2 视觉分开。
 - O6 SDK 遥测与 `ROS2RobotAdapter` 是独立路径。实验 O6 资产有 6 主动、11 运动关节和 5 个联动，证据见 [资产来源和校验](../project/assets.md)。历史 [根架构说明](../../ARCHITECTURE.md) 和 [基线](../BASELINE.md) 保留各自快照。
+
+## L3 双 RGB-D 离线观测
+
+PER-01A 从已有腕台与桌面资产渲染固定和腕部相机，记录校准、坐标、米制深度和时间。重建进程从观测生成可见点与法向，离线评估器读取单独的 Oracle 文件。TaskSpec 限定融合目标及有效时长。跨视角几何关联输出可见对象及邻近边，ObjectState 保留未知物体位姿。Oracle 夹具不能进入规划候选。[CPU 场景几何](../PER-01A-Scene-Geometry.md) · [可选 Open3D 对照 #35](../3D-SPEC-01.md)[复现和证据](../PER-01A.md) · [#19](https://github.com/kkbo99/skill/issues/19)
+
+任务重建会话复用场景实例、TaskSpec 和米制观察，以感知旁表绑定局部点体素或原生 TSDF。在线充分性消费可见测量，参考观测仅参与离线复算。[3D-SPEC-02 #36](../3D-SPEC-02.md)
 
 ## 静态依赖
 

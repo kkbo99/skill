@@ -2,7 +2,7 @@
 
 ## 实际 · OpenRUA 到 Mock Control
 
-Source commit: `07f667623b56a32a83550e9f6859eb81bea1e0c8`
+Source commit: `b65d56d0f3e3c16a2416d940122294630a36086f`
 
 ```mermaid
 sequenceDiagram
@@ -30,7 +30,7 @@ sequenceDiagram
 
 ## 实际 · 独立 Fake Planning 探针
 
-Source commit: `07f667623b56a32a83550e9f6859eb81bea1e0c8`
+Source commit: `b65d56d0f3e3c16a2416d940122294630a36086f`
 
 ```mermaid
 sequenceDiagram
@@ -50,7 +50,7 @@ sequenceDiagram
 
 ## 实际 · B1 仿真链
 
-Source commit: `07f667623b56a32a83550e9f6859eb81bea1e0c8`
+Source commit: `b65d56d0f3e3c16a2416d940122294630a36086f`
 
 ```mermaid
 sequenceDiagram
@@ -75,7 +75,7 @@ sequenceDiagram
 
 ## 实际 · Runtime 操作的常规路径
 
-Source commit: `07f667623b56a32a83550e9f6859eb81bea1e0c8`
+Source commit: `b65d56d0f3e3c16a2416d940122294630a36086f`
 
 ```mermaid
 stateDiagram-v2
