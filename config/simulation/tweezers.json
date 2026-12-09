@@ -1,0 +1,20 @@
+{
+  "status": "simulation_hypothesis",
+  "measurements": {},
+  "parameters": {
+    "length_m": 0.12,
+    "grip_m": 0.035,
+    "gap_m": 0.012,
+    "blade_m": 0.002,
+    "height_m": 0.008,
+    "tip_m": 0.012,
+    "mass_kg": 0.018,
+    "friction": 0.55,
+    "stiffness_Nm_rad": 0.16,
+    "damping_Nms_rad": 0.003,
+    "stand_width_m": 0.045,
+    "stand_height_m": 0.025,
+    "rail_m": 0.006,
+    "stand_friction": 0.45
+  }
+}

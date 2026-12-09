@@ -1,0 +1,181 @@
+"""Independent continuous MuJoCo lift trials on the vertical O6 wrist rig."""
+from dataclasses import dataclass
+
+import mujoco as mj
+import numpy as np
+
+from .grasp_scene import APPROACH, LIFT, GraspModel
+
+
+CLOSE_START, LIFT_START, HOLD_START, END = 850, 1500, 2200, 5200
+LOAD_EPS = 1e-4
+
+
+@dataclass(frozen=True)
+class GraspValidation:
+    success: bool
+    failures: tuple[str, ...]
+    separation_m: float
+    hold_height_m: float
+    max_slip_m: float
+    max_rotation_rad: float
+    min_hold_digits: int
+    max_penetration_m: float
+    max_coupling_rad: float
+
+
+def ramp(index, start, duration):
+    t = np.clip((index-start)/duration, 0, 1)
+    return t*t*(3-2*t)
+
+
+def contact_sample(rig, index):
+    m, d = rig.model, rig.data
+    digits, records, forbidden = set(), [], set()
+    support = depth = hand_load = 0.
+    for number, contact in enumerate(d.contact):
+        a, b = map(int, contact.geom)
+        object_hand = False
+        force = np.zeros(6)
+        mj.mj_contactForce(m, d, number, force)
+        depth = max(depth, -contact.dist)
+        if a in rig.hand_geoms or b in rig.hand_geoms:
+            other = b if a in rig.hand_geoms else a
+            hand_geom = a if a in rig.hand_geoms else b
+            if other not in rig.allowed and (contact.dist < -1e-5 or force[0] > LOAD_EPS):
+                forbidden.add((a, b))
+            if other in rig.object_geoms:
+                object_hand = True
+                hand_load += force[0]
+                if other in rig.allowed and force[0] > LOAD_EPS:
+                    name = m.body(m.geom_bodyid[hand_geom]).name
+                    if name != "rh_hand_base_link":
+                        digits.add(name.split("_")[1])
+        if not object_hand and (a in rig.object_geoms) != (b in rig.object_geoms):
+            other = b if a in rig.object_geoms else a
+            if m.geom(other).name.startswith("obstacle_") and (contact.dist < -1e-5 or force[0] > LOAD_EPS):
+                forbidden.add((a, b))
+            support += force[0]
+        records.append((index, a, b, *contact.pos, *contact.frame[:3], *force, contact.dist))
+    return len(digits), support, hand_load, depth, len(forbidden), records
+
+
+def bottom_height(rig):
+    """Lowest collision point over the complete free object, including tool tips."""
+    model, data = rig.model, rig.data
+    lowest = []
+    for geom in rig.object_geoms:
+        up = data.geom_xmat[geom].reshape(3, 3)[2]
+        z = data.geom_xpos[geom, 2]
+        size = model.geom_size[geom]
+        kind = model.geom_type[geom]
+        if kind == mj.mjtGeom.mjGEOM_BOX:
+            extent = abs(up) @ size
+        elif kind == mj.mjtGeom.mjGEOM_CAPSULE:
+            extent = size[0] + abs(up[2])*size[1]
+        elif kind == mj.mjtGeom.mjGEOM_CYLINDER:
+            extent = np.linalg.norm(up[:2])*size[0] + abs(up[2])*size[1]
+        elif kind == mj.mjtGeom.mjGEOM_SPHERE:
+            extent = size[0]
+        elif kind == mj.mjtGeom.mjGEOM_ELLIPSOID:
+            extent = np.linalg.norm(up*size)
+        elif kind == mj.mjtGeom.mjGEOM_MESH:
+            mesh = model.geom_dataid[geom]
+            start = model.mesh_vertadr[mesh]
+            vertices = model.mesh_vert[start:start+model.mesh_vertnum[mesh]]
+            extent = -min(vertices @ up)
+        else:
+            raise ValueError("unsupported object collision geometry")
+        lowest.append(z - extent)
+    return min(lowest)
+
+
+def validate_grasp(scene, hand, candidate, *, close=True, preload=.025):
+    """Run from a fresh separated initial state. Update only actuator targets."""
+    if not np.isfinite(preload) or not 0 <= preload <= .15:
+        raise ValueError("invalid preload in radians")
+    rig = GraspModel(scene, hand, candidate.position, candidate.xyzw,
+                     approach_axis=candidate.approach_axis)
+    m, d = rig.model, rig.data
+    opening = np.asarray(candidate.opening)
+    target = np.asarray(candidate.controls)
+    goal = np.clip(target + preload*np.sign(target-opening), *hand.bounds.T)
+    rig.initialize_hand(opening, APPROACH)
+    gap = min(mj.mj_geomDistance(m, d, a, b, .5, None)
+              for a in rig.hand_geoms for b in rig.object_geoms)
+    cols = ("time_s", "qpos", "qvel", "ctrl", "relative_m", "relative_wxyz", "object_z_m",
+            "bottom_m", "wrist_m", "digits", "support_N", "hand_N", "depth_m", "forbidden_count", "coupling_rad", "warnings")
+    trace = {name: [] for name in cols}
+    contacts = []
+    for index in range(END + 1):
+        digits, support, load, depth, forbidden, records = contact_sample(rig, index)
+        contacts.extend(records)
+        rotation = d.xmat[rig.palm].reshape(3, 3)
+        relative = rotation.T @ (d.xpos[rig.tool] - d.xpos[rig.palm])
+        quat = np.empty(4)
+        mj.mju_negQuat(quat, d.xquat[rig.palm])
+        mj.mju_mulQuat(quat, quat.copy(), d.xquat[rig.tool])
+        q = d.qpos[rig.qadr]
+        coupling = np.max(abs(q[hand.passive]-q[hand.parents]*hand.ratios))
+        values = (d.time, d.qpos.copy(), d.qvel.copy(), d.ctrl.copy(), relative, quat,
+                  d.xpos[rig.tool, 2], bottom_height(rig), d.qpos[rig.wrist], digits, support, load, depth,
+                  forbidden, coupling, d.warning.number.sum())
+        for name, value in zip(cols, values):
+            trace[name].append(value)
+        if index == END:
+            break
+        progress = ramp(index, CLOSE_START, 550) if close else 0.
+        height = APPROACH*(1-ramp(index, 150, 650)) + LIFT*ramp(index, LIFT_START, 650)
+        rig.command(opening + progress*(goal-opening), height)
+        mj.mj_step(m, d)
+        mj.mj_forward(m, d)
+    trace = {key: np.asarray(values) for key, values in trace.items()}
+    trace["contacts"] = np.asarray(contacts).reshape(-1, 16)
+    trace["geom_names"] = np.array([m.geom(i).name or m.body(m.geom_bodyid[i]).name
+                                    for i in range(m.ngeom)])
+    trace["initial_gap_m"] = np.asarray(gap)
+    return evaluate_trace(trace, gap), trace
+
+
+def evaluate_trace(trace, gap, *, phases=(CLOSE_START, LIFT_START, HOLD_START),
+                   approach_start=0, displacement=None, joint_limits=None, joint_speed=None):
+    """Recompute the acceptance gates from the full 1 ms trajectory."""
+    close_start, lift_start, hold_start = phases
+    hold = slice(hold_start, None)
+    loaded = slice(lift_start, None)
+    if displacement is None:
+        displacement = trace["wrist_m"]
+    slip = np.linalg.norm(trace["relative_m"][loaded]-trace["relative_m"][lift_start], axis=1)
+    dot = trace["relative_wxyz"][loaded] @ trace["relative_wxyz"][lift_start]
+    angle = 2*np.arccos(np.clip(abs(dot), 0, 1))
+    height = trace["bottom_m"][hold] - trace["bottom_m"][close_start]
+    minimum_digits = int(trace["digits"][hold].min())
+    failures = []
+    if (gap < .020 or np.any(trace["hand_N"][:close_start] > LOAD_EPS)
+            or not np.any(trace["support_N"][100:150] > LOAD_EPS)
+            or displacement[approach_start] - displacement[close_start] < .080):
+        failures.append("InitialSeparationOrSupport")
+    if trace["forbidden_count"].any() or trace["depth_m"].max() > .002:
+        failures.append("CollisionDetected")
+    if trace["digits"][lift_start] < 2 or minimum_digits < 2 or not trace["digits"][loaded].all():
+        failures.append("InsufficientContactForce")
+    if (height.min() < .020 or displacement[hold_start] - displacement[lift_start] < .020
+            or np.any(trace["support_N"][hold] > LOAD_EPS)
+            or slip.max() > .005 or angle.max() > np.deg2rad(15)):
+        failures.append("ObjectSlip")
+    if trace["coupling_rad"].max() > .020:
+        failures.append("JointConstraintViolation")
+    if joint_limits is not None:
+        q = trace["qpos"][:, :len(joint_limits)]
+        if np.any((q < joint_limits[:, 0] - 1e-4) | (q > joint_limits[:, 1] + 1e-4)):
+            failures.append("ArmJointLimit")
+        if np.any(abs(trace["qvel"][:, :len(joint_speed)]) > joint_speed + 1e-4):
+            failures.append("ArmJointVelocity")
+    samples = len(trace["time_s"])
+    if (samples-hold_start < 3001 or trace["warnings"].any() or not np.isfinite(trace["qpos"]).all()
+            or not np.isfinite(trace["qvel"]).all()
+            or not np.allclose(trace["time_s"], np.arange(samples)*.001, rtol=0, atol=1e-9)):
+        failures.append("UnstableSimulation")
+    return GraspValidation(not failures, tuple(failures), float(gap), float(height.min()),
+                           float(slip.max()), float(angle.max()), minimum_digits,
+                           float(trace["depth_m"].max()), float(trace["coupling_rad"].max()))
