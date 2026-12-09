@@ -6,3 +6,15 @@ logs/*
 !logs/.gitkeep
 .env
 dist/
+
+.venv-o6/
+third_party/
+assets/linker-sim-assets/
+
+.venv-docs/
+/site/
+
+# Local asset caches, weights, and unpublished experiment outputs
+/assets/
+/runs/
+.DS_Store

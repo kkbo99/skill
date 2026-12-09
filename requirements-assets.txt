@@ -1,0 +1,5 @@
+-r requirements-o6.txt
+coacd==1.0.7
+trimesh==4.10.1
+fast-simplification==0.1.13
+pillow==12.2.0
