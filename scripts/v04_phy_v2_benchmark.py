@@ -74,10 +74,10 @@ def projected_load(scene, hand, candidate, cap):
                 drive_nm=force.tolist(), min_margin_nm=float((cap-abs(force)).min()))
 
 
-def staged_closure(scene, hand, candidate):
+def staged_closure(scene, hand, candidate, preload=PRELOAD):
     rig = GraspModel(scene, hand, candidate.position, candidate.xyzw, approach_axis=candidate.approach_axis)
     opening, target = np.asarray(candidate.opening), np.asarray(candidate.controls)
-    grip = np.clip(target + PRELOAD*np.sign(target-opening), *hand.bounds.T)
+    grip = np.clip(target + preload*np.sign(target-opening), *hand.bounds.T)
     rig.initialize_hand(opening, APPROACH)
     mj.mj_step(rig.model, rig.data, nstep=250)
     rig.initialize_hand(opening, 0.)
@@ -86,7 +86,7 @@ def staged_closure(scene, hand, candidate):
     def blocked(data):
         return any(contact.dist < -1e-5
                    and any(g in rig.hand_geoms for g in contact.geom)
-                   and any(g not in rig.allowed for g in contact.geom)
+                   and all(g not in rig.allowed for g in contact.geom)
                    for contact in data.contact)
 
     remaining = [QUERY_LIMIT]
@@ -154,9 +154,9 @@ def run(output, candidates_path):
                                                        indent=2, allow_nan=False)+"\n")
 
 
-def record(output, index, gain, arm, scene, hand, candidate, drive, closure, *, close=True):
+def record(output, index, gain, arm, scene, hand, candidate, drive, closure, *, close=True, preload=PRELOAD):
     started = perf_counter()
-    verdict, trace = validate_grasp(scene, hand, candidate, close=close, preload=PRELOAD, drive=drive,
+    verdict, trace = validate_grasp(scene, hand, candidate, close=close, preload=preload, drive=drive,
                                     closure=closure)
     path = output/f"{index}-{gain}-{arm}.npz"
     np.savez_compressed(path, **trace)
@@ -175,13 +175,162 @@ def record(output, index, gain, arm, scene, hand, candidate, drive, closure, *, 
                 observed_support_mu=trace["measured_support_mu"].tolist())
 
 
+def isolated_trials(output, archive):
+    from xml.etree import ElementTree as ET
+    from dexdemo.simulation.o6 import ROOT
+    from dexdemo.simulation.grasp_scene import numbers
+
+    hand = O6Grasp()
+    candidate = next(c for c in json.loads(archive.read_text()) if c["index"] == 18)
+    box = ET.fromstring(fixture("box").fixture_xml).find("worldbody/body[@name='tool']")
+    manifest = dict(seed=0, gains=[1., .5, .25], cap_nm=4., closing_steps=550,
+                    empty_start_fraction=.2, empty_end_fraction=.8, channels=hand.names,
+                    object_xml=ET.tostring(box, encoding="unicode"), hand_mu=.8, support_mu=1.,
+                    model_sha256=sha256((ROOT/"o6_right.xml").read_bytes()).hexdigest(),
+                    archive_sha256=sha256(archive.read_bytes()).hexdigest(),
+                    controller_gate="finite states, zero warnings, 0.020 rad coupling, joint limits",
+                    stages34=dict(candidate_budget=24, preloads=[.004,.012,.025], pairs=PAIRS,
+                                  per_group_closed=1, sweep_midpoints=512, seed=0),
+                    wrist_gates_sha256=sha256(Path("dexdemo/simulation/grasp_validation.py").read_bytes()).hexdigest(),
+                    time_unit="1 ms steps; elapsed seconds measured per trial")
+    (output/"manifest.json").write_text(json.dumps(manifest,indent=2))
+    rows = []
+    for loaded in (False, True):
+        root = ET.parse(ROOT/"o6_right.xml").getroot()
+        root.find("compiler").set("assetdir", str(ROOT))
+        root.find("option").set("timestep", ".001")
+        palm = root.find("worldbody/body")
+        palm.set("pos", numbers(candidate["position"]))
+        palm.set("quat", numbers(np.roll(candidate["xyzw"], 1)))
+        if loaded:
+            root.find("worldbody").append(box)
+        for gain in (1., .5, .25):
+            m = mj.MjModel.from_xml_string(ET.tostring(root, encoding="unicode"))
+            ids = [m.actuator(n+"_drive").id for n in hand.names]
+            m.actuator_forcelimited[ids] = True
+            m.actuator_forcerange[ids] = [-4.,4.]
+            m.actuator_gainprm[ids,0] *= gain
+            m.actuator_biasprm[ids,1] *= gain
+            m.actuator_biasprm[ids,2] *= np.sqrt(gain)
+            m.geom_friction[:,0] = .8
+            for axis in (("close","open") if loaded else (*range(6),"all")):
+                started = perf_counter()
+                d = mj.MjData(m)
+                start = hand.bounds[:,0]+.2*np.ptp(hand.bounds,axis=1)
+                goal = start.copy()
+                if loaded:
+                    start = np.asarray(candidate["controls"])
+                    goal = (np.asarray(candidate["opening"]) if axis=="open" else
+                            np.clip(start+.025*np.sign(start-candidate["opening"]), *hand.bounds.T))
+                else:
+                    mask = np.ones(6) if axis=="all" else np.eye(6)[axis]
+                    goal += .6*np.ptp(hand.bounds,axis=1)*mask
+                d.qpos[:11] = hand.expand(start)
+                history = []
+                for step in range(3551 if loaded else 1051):
+                    u = min(step/550.,1.)
+                    d.ctrl[ids] = start + u*u*(3-2*u)*(goal-start)
+                    mj.mj_forward(m,d)
+                    pos = m.actuator_gainprm[ids,0]*d.ctrl[ids]+m.actuator_biasprm[ids,1]*d.actuator_length[ids]
+                    damping = m.actuator_biasprm[ids,2]*d.actuator_velocity[ids]
+                    support_force = 0.
+                    count = 0
+                    if loaded:
+                        for j,contact in enumerate(d.contact):
+                            if m.geom("surface").id in contact.geom:
+                                f = np.zeros(6)
+                                mj.mj_contactForce(m,d,j,f)
+                                support_force += f[0]
+                                count += int(f[0]>LOAD_EPS)
+                    history.append(np.r_[d.ctrl[ids], d.qpos[hand.drivers], d.qvel[hand.drivers],
+                                         d.qacc[hand.drivers],d.actuator_force[ids],pos,damping,
+                                         np.max(abs(d.qpos[hand.passive]-d.qpos[hand.parents]*hand.ratios)),
+                                         d.warning.number.sum(), d.qpos[11:14] if loaded else np.zeros(3),
+                                         count,support_force,d.qpos[:11]])
+                    mj.mj_step(m,d)
+                values = np.array(history)
+                error = values[:,:6]-values[:,6:12]
+                path = output/f"{'hold' if loaded else 'empty'}-{gain}-{axis}.npz"
+                np.savez_compressed(path, command=values[:,:6], actual=values[:,6:12],
+                                    velocity=values[:,12:18], acceleration=values[:,18:24], torque=values[:,24:30],
+                                    position_term=values[:,30:36], damping_term=values[:,36:42], coupling=values[:,42],
+                                    warnings=values[:,43], object_xyz=values[:,44:47], contacts=values[:,47],
+                                    contact_force=values[:,48], joints=values[:,49:])
+                row=dict(loaded=loaded,axis=axis,gain=gain, rms_rad=np.sqrt(np.mean(error**2,axis=0)).tolist(),
+                         peak_rad=np.abs(error).max(axis=0).tolist(), saturation=np.mean(abs(values[:,24:30])>=4.-1e-6,axis=0).tolist(),
+                         joint_overrun_rad=float(max(0.,(values[:,49:]-m.jnt_range[:11,1]).max(),
+                                                     (m.jnt_range[:11,0]-values[:,49:]).max())),
+                         coupling_rad=float(values[:,42].max()), warnings=int(values[:,43].max()),
+                         finite=bool(np.isfinite(values).all()), elapsed_s=perf_counter()-started,
+                         slip_m=float(np.linalg.norm(values[-1,44:47]-values[0,44:47])),
+                         min_hold_contacts=int(values[550:,47].min()),sha256=sha256(path.read_bytes()).hexdigest())
+                rows.append(row)
+                (output/"diagnostics.json").write_text(json.dumps(rows,indent=2))
+        if not loaded and any(r["warnings"] or not r["finite"] or r["joint_overrun_rad"] or r["coupling_rad"]>.020 for r in rows):
+            print("Unloaded motion gate failed")
+            return
+
+
+def tabletop(output, archive):
+    from dexdemo.planning.dexterous_grasp import DexterousGraspPlanner
+
+    scene = replace(fixture("box"), friction=.8, support_friction=1.)
+    planner = DexterousGraspPlanner()
+    preloads = (.004,.012,.025)
+    options = []
+    screened = []
+    for c, _, _ in planner.proposals(scene, 24, 0, orientation_search="vertical", terminal_preloads=preloads):
+        preload = preloads[c.index % 3]
+        row = dict(candidate=asdict(c), preload=preload)
+        screened.append(row)
+        if c.failures:
+            continue
+        grip = np.clip(c.controls + preload*np.sign(np.subtract(c.controls,c.opening)), *planner.hand.bounds.T)
+        row["load"] = projected_load(scene, planner.hand, replace(c, controls=tuple(grip)), CAP_NM)
+        if not row["load"].get("screen_pass"):
+            continue
+        closure, row["sweep"] = staged_closure(scene, planner.hand, c, preload)
+        if closure is not None:
+            options.append((c.score,c.index,c,preload,closure))
+    (output/"screen.json").write_text(json.dumps(screened,indent=2))
+    ranked = sorted(options)
+    old = {v["index"]: GraspCandidate(**{**v,"contacts":tuple(Contact(**k) for k in v["contacts"])})
+           for v in json.loads(archive.read_text())}
+    results = []
+    for index,gain in PAIRS:
+        drive = WristDrive(gain,CAP_NM,550)
+        row = dict(index=index,gain=gain)
+        results.append(row)
+        row["old"] = record(output,index,gain,"old",scene,planner.hand,old[index],drive,None)
+        rank = (18,20,16).index(index)
+        if rank < len(ranked):
+            _,_,c,preload,closure = ranked[rank]
+            row.update(candidate=c.index,preload=preload)
+            row["new"] = record(output,c.index,gain,"new",scene,planner.hand,c,drive,closure,preload=preload)
+            if row["new"]["success"]:
+                row["repeat"] = record(output,c.index,gain,"repeat",scene,planner.hand,c,drive,closure,preload=preload)
+                row["open"] = record(output,c.index,gain,"open",scene,planner.hand,c,drive,closure,
+                                     close=False,preload=preload)
+        (output/"tabletop.json").write_text(json.dumps(results,indent=2))
+    if not any("open" in r for r in results):
+        control = record(output,18,1.,"open-control",scene,planner.hand,old[18],WristDrive(1.,4.,550),None,close=False)
+        (output/"open-control.json").write_text(json.dumps(control,indent=2))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("candidate_archive", type=Path)
+    parser.add_argument("--isolated", action="store_true")
+    parser.add_argument("--tabletop", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True)
-    run(args.output, args.candidate_archive)
+    if args.tabletop:
+        tabletop(args.output, args.candidate_archive)
+    elif args.isolated:
+        isolated_trials(args.output, args.candidate_archive)
+    else:
+        run(args.output, args.candidate_archive)
 
 
 if __name__ == "__main__":
