@@ -150,7 +150,8 @@ def validate_grasp(scene, hand, candidate, *, close=True, preload=.025, drive=No
         from .contact_execution import oracle, WAIT
         if drive is None or drive.closing_steps != 550 or closure is None:
             raise ValueError("CTRL-01 requires the frozen drive and closure")
-    for index in range(END + (WAIT if execution is not None else 0) + 1):
+    progressive = hasattr(execution,"observe_rig")
+    for index in range(END + (WAIT if execution is not None else 0) + (350 if progressive else 0) + 1):
         digits, support, load, depth, forbidden, records = contact_sample(rig, index)
         contacts.extend(records)
         if scene.support_friction is not None:
@@ -188,7 +189,10 @@ def validate_grasp(scene, hand, candidate, *, close=True, preload=.025, drive=No
         lift_start = LIFT_START
         if execution is not None:
             obs = oracle(rig,records,relative,quat,coupling,forbidden or depth>.002)
-            execution.observe(index,obs)
+            if progressive:
+                execution.observe_rig(index,obs,rig,support)
+            else:
+                execution.observe(index,obs)
             if close:
                 execution.adjust(index,obs,rig,opening,goal,preload,closure)
             if execution.abort:
@@ -199,6 +203,8 @@ def validate_grasp(scene, hand, candidate, *, close=True, preload=.025, drive=No
         closing_steps = 550 if drive is None else drive.closing_steps
         progress = ramp(index, CLOSE_START, closing_steps) if close else 0.
         height = APPROACH*(1-ramp(index, 150, 650)) + LIFT*ramp(index, lift_start, 650)
+        if progressive and execution.micro is not None:
+            height = .003*ramp(index,execution.micro,200)+(LIFT-.003)*ramp(index,lift_start,650)
         if closure is None:
             controls = opening + progress*(goal-opening)
         else:

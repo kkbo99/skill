@@ -26,7 +26,8 @@ def save(path, data):
 
 
 def trial(directory, scene, hand, candidate, closure, group, arm, name, close=True):
-    execution = ContactExecution(arm)
+    from dexdemo.simulation.contact_execution import ProgressiveExecution
+    execution = ProgressiveExecution(arm=="F") if arm in ("P","F") else ContactExecution(arm)
     started = perf_counter()
     verdict, trace = validate_grasp(scene,hand,candidate,drive=WristDrive(group["gain"],4.,550),
                                     preload=group["preload"],closure=closure,execution=execution,close=close)
@@ -36,7 +37,8 @@ def trial(directory, scene, hand, candidate, closure, group, arm, name, close=Tr
     phase=execution.lift if execution.lift is not None else len(trace["digits"])-1
     before=obs[(obs[:,0]>=1400)&(obs[:,0]<=phase)]
     measured=np.count_nonzero(before[:,1:6]>=MIN_NORMAL_N,axis=1)
-    return dict(arm=arm,group=group["index"],candidate=candidate.index,gain=group["gain"],
+    return dict(micro=getattr(execution,"micro",None),separated=getattr(execution,"separated",None),
+                margins=getattr(execution,"margin_log",[]), applied_offset=execution.command_offset(len(trace["digits"])-1).tolist(),arm=arm,group=group["index"],candidate=candidate.index,gain=group["gain"],
                 lift=execution.lift,success=bool(verdict and verdict.success),
                 failures=[execution.abort] if execution.abort else list(verdict.failures),
                 events=execution.events,adjustments=execution.adjustments,trace=path.name,sha256=digest(path),

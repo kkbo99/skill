@@ -113,7 +113,7 @@ class DexterousGraspPlanner:
         return sorted(candidates, key=lambda candidate: (bool(candidate.failures), candidate.score, candidate.index))
 
     def proposals(self, scene, budget, seed=0, *, current_controls=None, orientation_search="multi_direction",
-                  strategy="fixed", priors=(), terminal_preloads=()):
+                  strategy="fixed", priors=(), terminal_preloads=(), tracking_lag=None):
         """Yield one debited proposal at a time. Send its measured feedback to continue."""
         if terminal_preloads and (strategy != "fixed" or orientation_search != "vertical"
                                   or not np.all(np.isin(terminal_preloads, [.004,.012,.025]))):
@@ -243,7 +243,7 @@ class DexterousGraspPlanner:
                 candidate = self._candidate(rig, scene, index, guess, q, rng, current_controls,
                                             approach_axis, prior=prior, control_seed=control_seed,
                                             preload_clearance=strategy != "fixed",
-                                            preload=terminal_preloads[index % len(terminal_preloads)] if terminal_preloads else None)
+                                            tracking_lag=tracking_lag, preload=terminal_preloads[index % len(terminal_preloads)] if terminal_preloads else None)
             metadata = {"prior": prior, "parent": ancestry}
             if strategy != "fixed":
                 quat = np.asarray(candidate.xyzw)
@@ -271,7 +271,7 @@ class DexterousGraspPlanner:
                 parents.append((float(np.mean(quality)), candidate, closure, {"prior": prior, **feedback}))
 
     def _candidate(self, rig, scene, index, guess, quat, rng, current_controls, approach_axis,
-                   *, prior, control_seed, preload_clearance, preload=None):
+                   *, prior, control_seed, preload_clearance, preload=None, tracking_lag=None):
         m, d = rig.model, rig.data
         hand = self.hand
         targets = [i for i, geom in enumerate(rig.hand_geoms)
@@ -349,7 +349,13 @@ class DexterousGraspPlanner:
                 position(np.r_[grip, x[6:]])
                 support_gaps = [mj.mj_geomDistance(m, d, a, b, .05, None) for a, b in support_pairs]
                 preload_gap = 4*np.minimum(np.asarray(support_gaps)-.0005, 0.)
-            return np.r_[preload_gap, gaps[wanted]-target_gap, 7*np.minimum(gaps+.00030, 0), 4*np.asarray(pre),
+            tracking_gaps = []
+            if tracking_lag is not None:
+                predicted = terminal(x).copy()
+                predicted[:6] = np.clip(predicted[:6]-tracking_lag, *hand.bounds.T)
+                predicted_gaps = distances(predicted).reshape(len(rig.hand_geoms),-1).min(axis=1)
+                tracking_gaps = 2*(predicted_gaps[wanted]+.00012)
+            return np.r_[tracking_gaps, preload_gap, gaps[wanted]-target_gap, 7*np.minimum(gaps+.00030, 0), 4*np.asarray(pre),
                          7*min([0., *forbidden]), .006*(x[:6]-initial[:6]),
                          (.45 if family == 3 else .16)*(x[6:]-initial[6:])]
 

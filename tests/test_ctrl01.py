@@ -72,3 +72,29 @@ def test_wrong_region_and_palm_do_not_count():
     records=[(0,0,target,0,0,0,0,0,1,1,0,0,0,0,0,0) for target in (1,2)]
     result=oracle(rig,records,np.zeros(3),np.array([1,0,0,0]),0.,True)
     assert result.loads.sum()==0 and result.forbidden
+
+
+def test_progressive_requires_wrench_margin(monkeypatch):
+    from dexdemo.simulation import contact_execution as mod
+    policy=mod.ProgressiveExecution(False)
+    monkeypatch.setattr(mod,"support_margin",lambda *args: dict(margin=0.))
+    from types import SimpleNamespace
+    for k in range(1400,1901):
+        policy.observe_rig(k,two_digits(),SimpleNamespace(data=None),.49)
+    assert policy.abort and policy.micro is None and policy.lift is None
+
+
+def test_progressive_separation_and_independent_hold(monkeypatch):
+    from types import SimpleNamespace
+    from dexdemo.simulation import contact_execution as mod
+    policy=mod.ProgressiveExecution(False)
+    monkeypatch.setattr(mod,"support_margin",lambda *args: dict(margin=.02))
+    rig=SimpleNamespace(data=None)
+    for k in range(1400,1650):
+        policy.observe_rig(k,two_digits(),rig,.49)
+    assert policy.micro==1449 and policy.lift is None
+    for k in range(1650,1750):
+        policy.observe_rig(k,two_digits(),rig,0.)
+    assert policy.lift==1749
+    policy.observe_rig(1750,None,rig,0.)
+    assert policy.abort=="UnsafeProbe"

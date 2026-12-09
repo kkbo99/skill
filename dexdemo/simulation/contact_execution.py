@@ -129,6 +129,8 @@ class ContactExecution:
         span = goal-opening
         eligible = ((abs(span)>1e-8) & (abs(obs.torque)<3.95) & (abs(obs.tracking)<.12)
                     & (obs.loads[drive_digits]<MIN_NORMAL_N))
+        for excluded in getattr(self,"failed_channels",()):
+            eligible[excluded]=False
         remaining = np.minimum(.016,.025-preload)-abs(self.offset)
         eligible &= remaining>1e-8
         if not eligible.any():
@@ -152,8 +154,13 @@ class ContactExecution:
             reason = "SweepRejected"
         else:
             reason = None if endpoint_feasible(rig,scratch,end) else "EndpointLoadRejected"
+            if reason is None and hasattr(self,"failed_channels") and support_margin(rig,scratch)["margin"]<.01:
+                reason="EndpointMarginRejected"
         self.adjustments.append(dict(step=step,drive=i,requested=(end-start).tolist(),reason=reason))
         if reason:
+            if hasattr(self,"failed_channels"):
+                self.failed_channels.add(i)
+                return
             self.enter("Abort",step,reason)
             return
         self.previous_offset = self.offset.copy()
@@ -203,3 +210,125 @@ def endpoint_feasible(rig,data,target):
     return linprog(np.ones(len(rays)),A_eq=np.asarray(rays).T,
                    b_eq=np.r_[-m.body_subtreemass[rig.tool]*m.opt.gravity,np.zeros(3)],
                    A_ub=np.vstack([loads,-loads]),b_ub=np.r_[4-bias,4+bias],method="highs").success
+
+
+def support_margin(rig, data, *, capacity=None):
+    """Worst of 12 signed COM wrench directions, with no supporting surface."""
+    m, hand = rig.model, rig.hand
+    mapping = np.zeros((11,6))
+    mapping[hand.drivers] = np.eye(6)
+    mapping[hand.passive] = mapping[hand.parents]*hand.ratios[:,None]
+    wrench, loads, caps, digits = [], [], [], set()
+    for number,c in enumerate(data.contact):
+        a,b = map(int,c.geom)
+        sign=1.
+        if b in rig.hand_geoms:
+            a,b,sign=b,a,-1.
+        if a not in rig.hand_geoms or b not in rig.allowed or finger_id(rig,a) is None:
+            continue
+        measured=np.zeros(6)
+        mj.mj_contactForce(m,data,number,measured)
+        limit=2*max(0.,measured[0]) if capacity is None else capacity
+        if limit<MIN_NORMAL_N:
+            continue
+        digits.add(finger_id(rig,a))
+        caps.append(limit)
+        n,t,v=sign*c.frame.reshape(3,3)
+        jac=np.zeros((3,m.nv))
+        mj.mj_jac(m,data,jac,None,c.pos,m.geom_bodyid[a])
+        for tangent in (t,-t,v,-v):
+            f=n+.8*tangent
+            wrench.append(np.r_[f,np.cross(c.pos-data.xipos[rig.tool],f)])
+            loads.append((jac[:,rig.qadr]@mapping).T@f)
+    if len(digits)<2:
+        return dict(feasible=False,margin=0.,reason="InsufficientLoadedGeometry")
+    w=np.asarray(wrench).T
+    j=np.asarray(loads).T
+    bias=mapping.T@(data.qfrc_bias-data.qfrc_passive)[rig.qadr]
+    gravity=-m.body_mass[rig.tool]*m.opt.gravity
+    desired=np.r_[gravity,np.zeros(3)]
+    size=np.linalg.norm(gravity)*np.r_[np.ones(3),np.full(3,.02)]
+    limit=np.r_[4-bias,4+bias,caps]
+    inequalities=np.vstack([j,-j,np.repeat(np.eye(len(caps)),4,axis=1)])
+    # Respect one common reserve inside both the Coulomb pyramid and drive limits.
+    inequalities=np.c_[inequalities,np.zeros(len(limit))]
+    margins=[]
+    base=linprog(np.ones(w.shape[1]),A_eq=w,b_eq=desired,A_ub=inequalities[:,:-1],b_ub=limit,method="highs")
+    if not base.success:
+        return dict(feasible=False,margin=0.,reason="GravityWrenchRejected")
+    torques=j@base.x+bias
+    rays=base.x.reshape(-1,4)
+    cone_margin=.8*(rays.sum(axis=1)-np.hypot(rays[:,0]-rays[:,1],rays[:,2]-rays[:,3]))
+    for direction in np.r_[np.diag(size),-np.diag(size)]:
+        sol=linprog(np.r_[np.zeros(w.shape[1]),-1.],A_eq=np.c_[w,-direction],b_eq=desired,
+                    A_ub=inequalities,b_ub=limit,method="highs")
+        margins.append(float(sol.x[-1]) if sol.success else 0.)
+    return dict(feasible=True,margin=min(margins),directions=margins,
+                friction_margin_N=float(min(cone_margin)),drive_margin_Nm=float(min(4-abs(torques))),
+                force_residual_N=float(np.linalg.norm((w@base.x-desired)[:3])),
+                torque_residual_Nm=float(np.linalg.norm((w@base.x-desired)[3:])))
+
+
+class ProgressiveExecution(ContactExecution):
+    """Fixed palm closure followed by a measured 3 mm unloading probe."""
+    def __init__(self, feedback):
+        super().__init__("D" if feedback else "C")
+        self.micro = None
+        self.separated = None
+        self.margin_log = []
+        self.failed_channels = set()
+        self.independent_steps = 0
+
+    def observe_rig(self, step, obs, rig, support):
+        if self.micro is None:
+            super().observe(step,obs)
+            if self.lift is not None:
+                result=support_margin(rig,rig.data)
+                self.margin_log.append(dict(step=step,**result))
+                self.lift=None
+                self.events.pop()
+                self.phase="StableConfirm"
+                if result["margin"]>=.01:
+                    self.micro=step
+                    self.enter("MicroLift",step)
+                elif step>=1900:
+                    self.enter("Abort",step,"NoSupportIndependentWrench")
+                else:
+                    self.streak=WINDOW-10
+            return
+        if obs is None or not np.isfinite(support) or obs.forbidden or obs.coupling>.020 or max(abs(obs.torque))>4.000001 or not all(
+                np.isfinite(v).all() for v in vars(obs).values()):
+            self.enter("Abort",step,"UnsafeProbe")
+            return
+        self.samples.append(np.r_[step,obs.loads,obs.gaps,obs.normals.ravel(),self.streak])
+        loaded=np.count_nonzero(obs.loads>=MIN_NORMAL_N)>=2
+        self.loss=0 if loaded else self.loss+1
+        if self.loss>=WINDOW or np.linalg.norm(obs.relative-self.reference[0])>.005:
+            self.enter("Abort",step,"ProbeContactOrSlip")
+            return
+        if self.lift is not None:
+            if step>=self.lift+700:
+                self.enter("Hold",step)
+            return
+        if support<=1e-4 and loaded:
+            if self.separated is None:
+                self.separated=step
+                self.enter("SupportSeparation",step)
+            self.independent_steps+=1
+            if self.independent_steps>=2:
+                self.enter("IndependentHold",step)
+        else:
+            self.independent_steps=0
+        if step>=self.micro+200 and self.independent_steps>=100:
+            result=support_margin(rig,rig.data)
+            self.margin_log.append(dict(step=step,**result))
+            if result["margin"]>=.01:
+                self.lift=step
+                self.enter("Lift",step)
+                return
+        if step>=self.micro+350:
+            self.enter("Abort",step,"ProbeTimeout")
+
+    def adjust(self, step, obs, rig, opening, goal, preload, closure):
+        if self.micro is None:
+            super().adjust(step,obs,rig,opening,goal,preload,closure)
