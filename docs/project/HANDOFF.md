@@ -27,3 +27,5 @@ CPU 场景几何增量完成双视角关联、任务体素、ObjectState 边界�
 3D-SPEC-02 [#36](https://github.com/kkbo99/skill/issues/36) 新增任务点体素、局部可恢复 TSDF 会话与观测充分性策略。保留未知实例提前保留的失败。原始仿真、逐项指标及日志在独立私有证据包。复现见 [3D-SPEC-02](../3D-SPEC-02.md)。
 
 #36 二轮复审整改覆盖逐视角输入证据和会话失效隔离。冻结策略与负例保留。严格恢复的跨环境边界和复现见 [3D-SPEC-02 整改](../3D-SPEC-02-Remediation.md)。
+
+3D-SPEC-01 至 04 的基础设施阶段已验收。研究基线为 `68c76d1`。追加的动态占据地图、主动观察和审查负例见 [3D-SPEC 验收与边界](../3D-SPEC-Acceptance.md)。下一阶段在 [#19](https://github.com/kkbo99/skill/issues/19) 联调真实语义、标定和三维感知。

@@ -1,6 +1,6 @@
 # 现有架构
 
-本页以 `b65d56d0f3e3c16a2416d940122294630a36086f` 的提交树为准。B1 的原始实验基线为 `f4e957c`，随后提交的真实资产增量见 [真实资产报告](../V0.4_Real_Assets.md)。[模块注册表](module-registry.md) 记录实现和验收级别，[目标架构](target.md) 保留演进边界。
+本页以 `dea6f2fb8dab5b753b541e9e198226ada744d7c6` 的提交树为准。B1 的原始实验基线为 `f4e957c`，随后提交的真实资产增量见 [真实资产报告](../V0.4_Real_Assets.md)。[模块注册表](module-registry.md) 记录实现和验收级别，[目标架构](target.md) 保留演进边界。
 
 更新当前架构时，在受影响的图、模块或说明旁链接对应 Issue 和验证证据。[GitHub Issues](https://github.com/kkbo99/skill/issues) 记录变更和验收流程，图表与证据保留对应源码版本。 [协作流程 #1](https://github.com/kkbo99/skill/issues/1)
 
@@ -8,7 +8,7 @@ ARCH-01 在 B1 仿真链上绑定任务、Oracle 物体、场景和关节初态�
 
 ## 功能架构
 
-Source commit: `b65d56d0f3e3c16a2416d940122294630a36086f`
+Source commit: `dea6f2fb8dab5b753b541e9e198226ada744d7c6`
 
 ```mermaid
 flowchart LR
@@ -41,7 +41,7 @@ flowchart LR
 
 ## 数据流和运行时绑定
 
-Source commit: `b65d56d0f3e3c16a2416d940122294630a36086f`
+Source commit: `dea6f2fb8dab5b753b541e9e198226ada744d7c6`
 
 ```mermaid
 flowchart TD
@@ -74,6 +74,8 @@ flowchart TD
 PER-01A 从已有腕台与桌面资产渲染固定和腕部相机，记录校准、坐标、米制深度和时间。重建进程从观测生成可见点与法向，离线评估器读取单独的 Oracle 文件。TaskSpec 限定融合目标及有效时长。跨视角几何关联输出可见对象及邻近边，ObjectState 保留未知物体位姿。Oracle 夹具不能进入规划候选。[CPU 场景几何](../PER-01A-Scene-Geometry.md) · [可选 Open3D 对照 #35](../3D-SPEC-01.md)[复现和证据](../PER-01A.md) · [#19](https://github.com/kkbo99/skill/issues/19)
 
 任务重建会话复用场景实例、TaskSpec 和米制观察，以感知旁表绑定局部点体素或原生 TSDF。在线充分性消费可见测量，参考观测仅参与离线复算。[3D-SPEC-02 #36](../3D-SPEC-02.md)
+
+L3 动态占据旁表绑定实际 RGB-D 射线、场景实例和执行事件。主动观察复用该旁表和现有重建，会单独验证测量、任务表面与接近空间。只读观察请求受证据版本和时限约束。 [阶段验收](../3D-SPEC-Acceptance.md)
 
 ## 静态依赖
 
