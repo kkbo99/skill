@@ -1,5 +1,5 @@
 """Geometry-seeded, bounded O6 grasp synthesis for the offline wrist rig."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import product
 
 import mujoco as mj
@@ -108,7 +108,15 @@ class DexterousGraspPlanner:
         self.contact_solver = contact_solver
 
     def plan(self, scene, budget=12, seed=0, *, current_controls=None, orientation_search="vertical"):
-        """Return scored proposals, including rejections. No rollout occurs here."""
+        candidates = (proposal[0] for proposal in self.proposals(
+            scene, budget, seed, current_controls=current_controls, orientation_search=orientation_search))
+        return sorted(candidates, key=lambda candidate: (bool(candidate.failures), candidate.score, candidate.index))
+
+    def proposals(self, scene, budget, seed=0, *, current_controls=None, orientation_search="multi_direction",
+                  strategy="fixed", priors=()):
+        """Yield one debited proposal at a time. Send its measured feedback to continue."""
+        if strategy not in ("fixed", "random", "guided"):
+            raise ValueError("unknown grasp search strategy")
         if type(budget) is not int or budget < 1:
             raise ValueError("positive integer candidate budget required")
         if orientation_search not in ("vertical", "multi_direction", "side_access"):
@@ -129,11 +137,14 @@ class DexterousGraspPlanner:
         com_offset[2] = 0.
         com_offset *= min(1., .025/max(np.linalg.norm(com_offset), 1e-9))
         rng = np.random.default_rng(seed)
-        candidates = []
+        seen = set()
+        parents = []
+        priors = tuple(priors)
         for index in range(budget):
-            family = self._family(index)
-            yaw = angle + (index % 8)*np.pi/4
-            if index >= 56:
+            prior = index if strategy == "fixed" else int(rng.integers(0, 64))
+            family = self._family(prior)
+            yaw = angle + (prior % 8)*np.pi/4
+            if prior >= 56:
                 yaw += rng.uniform(-.24, .24)
             lateral = np.array([-np.sin(yaw), np.cos(yaw), 0.])
             down = np.array([0., 0., -1.])
@@ -141,7 +152,7 @@ class DexterousGraspPlanner:
             if orientation_search != "vertical":
                 angles = ((0., 25., -25., 40., -40.) if orientation_search == "multi_direction"
                           else (48., -48., 68., -68., 80., -80.))
-                tilt = np.deg2rad(angles[index % len(angles)])
+                tilt = np.deg2rad(angles[prior % len(angles)])
                 if tilt:
                     down = np.cos(tilt)*down + np.sin(tilt)*np.cross(lateral, down)
                     approach_axis = tuple(-down)
@@ -150,33 +161,129 @@ class DexterousGraspPlanner:
             mj.mju_mat2Quat(q, rotation.ravel())
             reach = (.080, .096, .113, .118)[family]
             side = .012 if family == 3 else 0.
-            bias = (0., .28, .36, .48)[(index-24)//8] if 24 <= index < 56 else 0.
+            bias = (0., .28, .36, .48)[(prior-24)//8] if 24 <= prior < 56 else 0.
             guess = center + bias*com_offset - rotation @ [(.048, .048, .049, .057)[family], side, reach]
-            if index >= 56:
+            if prior >= 56:
                 guess += rotation @ rng.uniform(-.008, .008, 3)
-            rig = GraspModel(scene, self.hand, guess, np.roll(q, -1), approach_axis=approach_axis)
-            data = rig.data
-            # Scratch FK only. Reuse the settled oracle object state while varying the hand.
-            adr = rig.model.joint(scene.target_joint).qposadr[0]
-            data.qpos[adr:] = oracle.data.qpos[adr:]
-            candidates.append(self._candidate(rig, scene, index, guess, q, rng, current_controls, approach_axis))
-        return sorted(candidates, key=lambda candidate: (bool(candidate.failures), candidate.score, candidate.index))
+            control_seed = None
+            closure = None
+            ancestry = None
+            if strategy != "fixed":
+                delta_pos = rng.normal(0., .006, 3)
+                delta_rot = rng.normal(0., .10, 3)
+                closure = np.clip(rng.normal(.5, .20, 6), .08, .92)
+                sweep_prior = priors[(index//2) % len(priors)] if priors and index % 2 == 0 else None
+                if sweep_prior is not None:
+                    prior = sweep_prior.index
+                    delta_pos[:] = 0.
+                    delta_rot[:] = 0.
+                elif strategy == "guided" and parents and rng.random() >= .30:
+                    ranks = np.array([item[0] for item in parents])
+                    weights = np.exp(-(ranks-ranks.min()))
+                    _, parent, parent_closure, previous = parents[rng.choice(len(parents), p=weights/weights.sum())]
+                    quat = np.roll(parent.xyzw, 1)
+                    raw = np.empty(9)
+                    mj.mju_quat2Mat(raw, quat)
+                    rotation = raw.reshape(3, 3)
+                    guess = np.array(parent.position)
+                    prior = previous["prior"]
+                    control_seed = np.array(parent.controls)
+                    closure = np.asarray(parent_closure).copy()
+                    mode = previous.get("stage", "geometry")
+                    ik = np.asarray(previous.get("ik_residual_m_rad", [0.]*6))
+                    if mode == "ik":
+                        delta_pos -= np.clip(ik[:3], -.022, .022)
+                        delta_rot -= np.clip(rotation.T @ ik[3:], -.30, .30)
+                    elif mode == "closure":
+                        margin = previous.get("closure_distance_m")
+                        severity = np.clip(abs(margin)/.004, .15, 1.) if margin is not None else .5
+                        weights = np.full(6, .25)
+                        if any("thumb" in name.lower() for name in previous.get("closure_nearest_pair", ())):
+                            weights[:2] = 1.
+                        closure += rng.normal(0., .30*severity, 6)*weights
+                        delta_pos *= .25
+                        delta_rot *= .25
+                    elif mode in ("contact", "load", "dynamics"):
+                        deficit = max(0., -previous.get("load_margin_nm", 0.))
+                        error = previous.get("tracking_error_rad", 0.)
+                        slip = previous.get("slip_m", 0.)
+                        scale = np.clip(.15 + deficit/4 + error/.25 + slip/.025
+                                        + (parent.wrench_residual or 0.), .15, 1.)
+                        control_seed += rng.normal(0., .18*scale, 6)
+                        closure += rng.normal(0., .24*scale, 6)
+                        if mode == "load":
+                            control_seed -= np.sign(control_seed - parent.opening)*rng.uniform(0., .06*scale, 6)
+                        delta_rot *= 1. + scale
+                    ancestry = parent.index
+                closure = np.clip(closure, .04, .96)
+                increment = np.empty(4)
+                norm = np.linalg.norm(delta_rot)
+                mj.mju_axisAngle2Quat(increment, delta_rot/max(norm, 1e-12), norm)
+                local = np.empty(9)
+                mj.mju_quat2Mat(local, increment)
+                rotation = rotation @ local.reshape(3, 3)
+                if rotation[2, 0] > -.12:
+                    rotation = rotation @ local.reshape(3, 3).T
+                    delta_rot[:] = 0.
+                mj.mju_mat2Quat(q, rotation.ravel())
+                guess += delta_pos
+                approach_axis = tuple(-rotation[:, 0])
+            if strategy != "fixed" and sweep_prior is not None:
+                candidate = replace(sweep_prior, index=index)
+                approach_axis = candidate.approach_axis
+            else:
+                rig = GraspModel(scene, self.hand, guess, np.roll(q, -1), approach_axis=approach_axis)
+                data = rig.data
+                # Scratch FK only. Reuse the settled oracle object state while varying the hand.
+                adr = rig.model.joint(scene.target_joint).qposadr[0]
+                data.qpos[adr:] = oracle.data.qpos[adr:]
+                candidate = self._candidate(rig, scene, index, guess, q, rng, current_controls,
+                                            approach_axis, prior=prior, control_seed=control_seed,
+                                            preload_clearance=strategy != "fixed")
+            metadata = {"prior": prior, "parent": ancestry}
+            if strategy != "fixed":
+                quat = np.asarray(candidate.xyzw)
+                quat *= 1 if quat[np.argmax(abs(quat))] >= 0 else -1
+                axis = [0., 0., 1.] if approach_axis is None else approach_axis
+                key = tuple(np.rint(np.r_[np.array(candidate.position)/.002, quat/.025,
+                                           np.array(axis)/.04, np.array(candidate.controls)/.04,
+                                           closure/.10]).astype(int))
+                metadata.update(delta_position_m=delta_pos.tolist(), delta_rotation_rad=delta_rot.tolist(),
+                                duplicate=key in seen)
+                seen.add(key)
+            feedback = yield candidate, closure, metadata
+            if strategy == "guided" and feedback is not None and not metadata["duplicate"]:
+                # Rank normalized observations. Missing modalities do not add a fictitious zero.
+                quality = [abs(candidate.clearance)/.005]
+                if candidate.wrench_residual is not None:
+                    quality.append(candidate.wrench_residual/.30)
+                for name, scale in (("ik_residual_metric", .025), ("tracking_error_rad", .25), ("slip_m", .025)):
+                    if name in feedback:
+                        quality.append(abs(feedback[name])/scale)
+                if "closure_distance_m" in feedback:
+                    quality.append(max(0., -feedback["closure_distance_m"])/.004)
+                if "load_margin_nm" in feedback:
+                    quality.append(max(0., -feedback["load_margin_nm"])/4.)
+                parents.append((float(np.mean(quality)), candidate, closure, {"prior": prior, **feedback}))
 
-    def _candidate(self, rig, scene, index, guess, quat, rng, current_controls, approach_axis):
+    def _candidate(self, rig, scene, index, guess, quat, rng, current_controls, approach_axis,
+                   *, prior, control_seed, preload_clearance):
         m, d = rig.model, rig.data
         hand = self.hand
         targets = [i for i, geom in enumerate(rig.hand_geoms)
                    if m.body(m.geom_bodyid[geom]).name.endswith("distal")]
         profiles = ([.36, .94, .62, .62, .59, .55], [.70, .82, .40, .44, .36, .24],
                     [.58, .92, .48, .48, .40, .28], [.70, .93, .43, .44, .16, .19])
-        family = self._family(index)
+        family = self._family(prior)
         fractions = np.asarray(profiles[family])
-        if 32 <= index < 56:
+        if 32 <= prior < 56:
             fractions = fractions.copy()
-            fractions[1] = (.95, .97, .95)[(index-32)//8]
-        elif index >= 56:
+            fractions[1] = (.95, .97, .95)[(prior-32)//8]
+        elif prior >= 56:
             fractions = np.clip(fractions + rng.uniform(-.15, .15, 6), 0, 1)
         controls = hand.bounds[:, 0] + np.ptp(hand.bounds, axis=1)*fractions
+        if control_seed is not None:
+            controls = np.clip(control_seed, *hand.bounds.T)
         pairs = list(product(rig.hand_geoms, rig.allowed))
 
         def position(x, height=0.):
@@ -193,6 +300,7 @@ class DexterousGraspPlanner:
         wanted = targets[: (5, 3, 3, 3)[family]]
         nominal_open = None if family == 3 else .25
         closing = np.array([0, 2, 3, 4, 5])
+        support_pairs = list(product((rig.hand_geoms[i] for i in targets), rig.support_geoms))
 
         def pregrasp(control, scale):
             if current_controls is not None:
@@ -216,7 +324,14 @@ class DexterousGraspPlanner:
                 pre.append(min([0., *[c.dist for c in d.contact
                                       if any(geom in rig.hand_geoms for geom in c.geom)]]))
             target_gap = -.00017 if family == 3 else .00025
-            return np.r_[gaps[wanted]-target_gap, 7*np.minimum(gaps+.00030, 0), 4*np.asarray(pre),
+            preload_gap = []
+            if preload_clearance:
+                opening = pregrasp(x[:6], nominal_open)
+                grip = np.clip(x[:6]+.004*np.sign(x[:6]-opening), *hand.bounds.T)
+                position(np.r_[grip, x[6:]])
+                support_gaps = [mj.mj_geomDistance(m, d, a, b, .05, None) for a, b in support_pairs]
+                preload_gap = 4*np.minimum(np.asarray(support_gaps)-.0005, 0.)
+            return np.r_[preload_gap, gaps[wanted]-target_gap, 7*np.minimum(gaps+.00030, 0), 4*np.asarray(pre),
                          7*min([0., *forbidden]), .006*(x[:6]-initial[:6]),
                          (.45 if family == 3 else .16)*(x[6:]-initial[6:])]
 

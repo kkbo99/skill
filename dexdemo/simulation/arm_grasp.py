@@ -5,7 +5,7 @@ from xml.etree import ElementTree as ET
 import mujoco as mj
 import numpy as np
 
-from dexdemo.planning.arm_grasp import ArmIK, edge_free, find_path, pose_error, time_path
+from dexdemo.planning.arm_grasp import ArmIK, FingerClosure, edge_free, find_path, pose_error, time_path
 from scripts.p4a3_arm.adapter import LIMITS, SDK_DEG, SIGN
 from scripts.p4a3_arm.collision import build_xml
 from .arm_o6 import URDF
@@ -46,6 +46,80 @@ def certify_sweep(distances, travel_bound, *, clearance=0., max_depth=12):
             return False
         pending.extend(((mid, right, depth + 1), (left, mid, depth + 1)))
     return True
+
+
+def fixed_closure_clear(rig, scratch, opening, grip, blocked, *, diagnostics=None, query_budget=None):
+    m = rig.model
+    # Sum bounds for serial hinge rotations. Downstream link offsets and the
+    # local geom bounding sphere cover every vertex for every intermediate pose.
+    changes = dict(zip(rig.qadr, abs(rig.hand.expand(grip) - rig.hand.expand(opening))))
+    travel = np.zeros(m.ngeom)
+    for geom in rig.hand_geoms:
+        body = m.geom_bodyid[geom]
+        radius = m.geom_rbound[geom] + np.linalg.norm(m.geom_pos[geom])
+        while body:
+            for joint in range(m.body_jntadr[body], m.body_jntadr[body] + m.body_jntnum[body]):
+                change = changes.get(m.jnt_qposadr[joint], 0.)
+                if change:
+                    if m.jnt_type[joint] != mj.mjtJoint.mjJNT_HINGE:
+                        raise ValueError("ClosureNonHinge")
+                    travel[geom] += change * (radius + np.linalg.norm(m.jnt_pos[joint]))
+                # A downstream hinge at a nonzero local anchor also moves
+                # the body origin by at most twice the anchor offset.
+                if m.jnt_type[joint] == mj.mjtJoint.mjJNT_HINGE:
+                    radius += 2 * np.linalg.norm(m.jnt_pos[joint])
+            radius += np.linalg.norm(m.body_pos[body])
+            body = m.body_parentid[body]
+
+    excluded = set(m.exclude_signature)
+    explicit = {tuple(sorted(pair)) for pair in zip(m.pair_geom1, m.pair_geom2)}
+    parent_filter = not (m.opt.disableflags & mj.mjtDisableBit.mjDSBL_FILTERPARENT)
+    pairs, bounds = [], []
+    for a in sorted(rig.hand_geoms):
+        for b in range(m.ngeom):
+            if (b in rig.hand_geoms and b <= a) or b in rig.allowed:
+                continue
+            bound = travel[a] + travel[b]
+            if not bound:
+                continue
+            pair = tuple(sorted((a, b)))
+            body_a, body_b = map(int, m.geom_bodyid[[a, b]])
+            weld_a, weld_b = map(int, m.body_weldid[[body_a, body_b]])
+            lo, hi = sorted((body_a, body_b))
+            if pair not in explicit:
+                masks = ((m.geom_contype[a] & m.geom_conaffinity[b])
+                         or (m.geom_contype[b] & m.geom_conaffinity[a]))
+                parents = weld_a and weld_b and (
+                    m.body_weldid[m.body_parentid[weld_a]] == weld_b
+                    or m.body_weldid[m.body_parentid[weld_b]] == weld_a)
+                if not masks or weld_a == weld_b or (lo << 16 | hi) in excluded or (parent_filter and parents):
+                    continue
+            pairs.append(pair)
+            bounds.append(bound)
+
+    def distances(t):
+        if query_budget is not None:
+            if query_budget[0] <= 0:
+                return np.full(len(pairs) or 1, -np.inf)
+            query_budget[0] -= 1
+        if diagnostics is not None:
+            diagnostics["closure_queries"] = diagnostics.get("closure_queries", 0) + 1
+        scratch.qpos[rig.qadr] = rig.hand.expand((1 - t) * opening + t * grip)
+        mj.mj_forward(m, scratch)
+        values = np.array([mj.mj_geomDistance(m, scratch, a, b, .1, None) for a, b in pairs])
+        if diagnostics is not None and len(values):
+            index = int(np.argmin(values))
+            margin = float(values[index])
+            if margin < diagnostics.get("closure_distance_m", float("inf")):
+                diagnostics["closure_distance_m"] = margin
+                diagnostics["closure_nearest_pair"] = [
+                    m.geom(g).name or m.body(m.geom_bodyid[g]).name for g in pairs[index]
+                ]
+        if blocked(scratch):
+            return np.full(len(pairs) or 1, -np.inf)
+        return values
+
+    return certify_sweep(distances, np.asarray(bounds), clearance=-1e-5)
 
 
 class ArmGraspScene:
@@ -128,65 +202,13 @@ class ArmGraspScene:
                 return True
         return False
 
-    def closure_clear(self, scratch, opening, grip):
-        m = self.model
-        # Sum bounds for serial hinge rotations. Downstream link offsets and the
-        # local geom bounding sphere cover every vertex for every intermediate pose.
-        changes = dict(zip(self.qadr, abs(self.hand.expand(grip) - self.hand.expand(opening))))
-        travel = np.zeros(m.ngeom)
-        for geom in self.hand_geoms:
-            body = m.geom_bodyid[geom]
-            radius = m.geom_rbound[geom] + np.linalg.norm(m.geom_pos[geom])
-            while body:
-                for joint in range(m.body_jntadr[body], m.body_jntadr[body] + m.body_jntnum[body]):
-                    change = changes.get(m.jnt_qposadr[joint], 0.)
-                    if change:
-                        if m.jnt_type[joint] != mj.mjtJoint.mjJNT_HINGE:
-                            raise ValueError("ClosureNonHinge")
-                        travel[geom] += change * (radius + np.linalg.norm(m.jnt_pos[joint]))
-                    # A downstream hinge at a nonzero local anchor also moves
-                    # the body origin by at most twice the anchor offset.
-                    if m.jnt_type[joint] == mj.mjtJoint.mjJNT_HINGE:
-                        radius += 2 * np.linalg.norm(m.jnt_pos[joint])
-                radius += np.linalg.norm(m.body_pos[body])
-                body = m.body_parentid[body]
+    def closure_clear(self, scratch, opening, grip, *, diagnostics=None, query_budget=None):
+        return fixed_closure_clear(self, scratch, opening, grip,
+                                   lambda data: self.blocked(data, allow_grasp=True),
+                                   diagnostics=diagnostics, query_budget=query_budget)
 
-        excluded = set(m.exclude_signature)
-        explicit = {tuple(sorted(pair)) for pair in zip(m.pair_geom1, m.pair_geom2)}
-        parent_filter = not (m.opt.disableflags & mj.mjtDisableBit.mjDSBL_FILTERPARENT)
-        pairs, bounds = [], []
-        for a in sorted(self.hand_geoms):
-            for b in range(m.ngeom):
-                if (b in self.hand_geoms and b <= a) or b in self.allowed:
-                    continue
-                bound = travel[a] + travel[b]
-                if not bound:
-                    continue
-                pair = tuple(sorted((a, b)))
-                body_a, body_b = map(int, m.geom_bodyid[[a, b]])
-                weld_a, weld_b = map(int, m.body_weldid[[body_a, body_b]])
-                lo, hi = sorted((body_a, body_b))
-                if pair not in explicit:
-                    masks = ((m.geom_contype[a] & m.geom_conaffinity[b])
-                             or (m.geom_contype[b] & m.geom_conaffinity[a]))
-                    parents = weld_a and weld_b and (
-                        m.body_weldid[m.body_parentid[weld_a]] == weld_b
-                        or m.body_weldid[m.body_parentid[weld_b]] == weld_a)
-                    if not masks or weld_a == weld_b or (lo << 16 | hi) in excluded or (parent_filter and parents):
-                        continue
-                pairs.append(pair)
-                bounds.append(bound)
-
-        def distances(t):
-            scratch.qpos[self.qadr] = self.hand.expand((1 - t) * opening + t * grip)
-            mj.mj_forward(m, scratch)
-            if self.blocked(scratch, allow_grasp=True):
-                return np.full(len(pairs) or 1, -np.inf)
-            return np.array([mj.mj_geomDistance(m, scratch, a, b, .1, None) for a, b in pairs])
-
-        return certify_sweep(distances, np.asarray(bounds), clearance=-1e-5)
-
-    def plan(self, candidate, start, *, current_hand=None, preload=.004, seed=0, diagnostics=None):
+    def plan(self, candidate, start, *, current_hand=None, preload=.004, seed=0, diagnostics=None,
+             closure_fractions=None, closure_budget=None):
         start = np.asarray(start, dtype=float)
         if start.shape != (7,) or not np.isfinite(start).all() or np.any(
                 (start < ARM_LIMITS[:, 0]) | (start > ARM_LIMITS[:, 1])):
@@ -209,6 +231,14 @@ class ArmGraspScene:
         current = opening if current_hand is None else np.asarray(current_hand, dtype=float)
         self.hand.expand(current)
         grip = np.clip(target+preload*np.sign(target-opening), *self.hand.bounds.T)
+        closure = None
+        if closure_fractions is not None:
+            fractions = np.asarray(closure_fractions, dtype=float)
+            if fractions.shape != (6,) or not np.all((0 <= fractions) & (fractions <= 1)):
+                raise ValueError("invalid six-channel closure fractions")
+            closure = FingerClosure((0., .5, 1.), (opening, opening+fractions*(grip-opening), grip),
+                                    channels=self.hand.names)
+            closure.validate(opening, grip, self.hand.bounds, self.hand.names)
         quat = np.roll(candidate.xyzw, 1)
         rotation = np.empty(9)
         mj.mju_quat2Mat(rotation, quat)
@@ -253,7 +283,13 @@ class ArmGraspScene:
                 closed = targets[-1]
                 collision_free(closed)
                 diagnostics["closure_checks"] += 1
-                if not self.closure_clear(scratch, opening, grip):
+                if closure is None:
+                    segments = ((opening, grip),)
+                else:
+                    segments = zip(closure.positions, closure.positions[1:])
+                if not all(self.closure_clear(scratch, np.asarray(a), np.asarray(b),
+                                              diagnostics=diagnostics if closure_budget is not None else None,
+                                              query_budget=closure_budget) for a, b in segments):
                     diagnostics["closure_rejections"] += 1
                     raise ValueError("ClosureCollision")
                 lift = [closed]
@@ -275,14 +311,26 @@ class ArmGraspScene:
                             approach=time_path(targets, self.velocity, minimum_total=.95),
                             lift=time_path(lift, self.velocity, minimum_total=.88),
                             opening=opening, initial_hand=current, grip=grip, palm_target=pose,
+                            **({"finger_closure": closure} if closure is not None else {}),
                             **({"approach_outward": np.asarray(outward)} if outward is not None else {}))
             except ValueError as exc:
                 errors.append(str(exc))
+                if str(exc) == "KinematicUnreachable" and closure_budget is not None:
+                    residual = ik.failure_residual
+                    metric = np.linalg.norm(residual[:3]) + .05*np.linalg.norm(residual[3:])
+                    if metric < diagnostics.get("ik_residual_metric", float("inf")):
+                        diagnostics["ik_residual_metric"] = float(metric)
+                        diagnostics["ik_residual_m_rad"] = residual.tolist()
         raise ValueError("NoJointPlan:"+",".join(dict.fromkeys(errors)))
 
-    def run(self, plan, *, close=True, grasp_settle_s=.10):
+    def run(self, plan, *, close=True, grasp_settle_s=.10, telemetry=False):
         if not np.isfinite(grasp_settle_s) or grasp_settle_s < 0:
             raise ValueError("invalid grasp settling duration")
+        closure = plan.get("finger_closure")
+        if closure is not None:
+            if not isinstance(closure, FingerClosure):
+                raise ValueError("invalid fixed-palm closure")
+            closure.validate(plan["opening"], plan["grip"], self.hand.bounds, self.hand.names)
         m, d = self.model, self.data
         mj.mj_resetData(m, d)
         d.qpos[:7] = plan["transit"].positions[0]
@@ -302,6 +350,10 @@ class ArmGraspScene:
         trace_fields = ("time_s", "qpos", "qvel", "ctrl", "relative_m", "relative_wxyz", "bottom_m",
                         "palm_m", "digits", "support_N", "hand_N", "depth_m", "forbidden_count",
                         "coupling_rad", "warnings")
+        if telemetry:
+            trace_fields += ("hand_error_rad", "hand_force_nm", "hand_force_margin_nm")
+            limited = m.actuator_forcelimited[self.drives].astype(bool)
+            force_range = m.actuator_forcerange[self.drives][limited]
         trace = {key: [] for key in trace_fields}
         contacts = []
         for i in range(end+1):
@@ -317,6 +369,10 @@ class ArmGraspScene:
             values = (d.time, d.qpos.copy(), d.qvel.copy(), d.ctrl.copy(), relative, quat,
                       bottom_height(self), d.xpos[self.palm].copy(), digits, support, load, depth,
                       forbidden, coupling, sum(d.warning.number))
+            if telemetry:
+                force = d.actuator_force[self.drives]
+                values += (d.ctrl[self.drives] - d.actuator_length[self.drives], force.copy(),
+                           np.minimum(force[limited]-force_range[:, 0], force_range[:, 1]-force[limited]))
             for key, value in zip(trace_fields, values):
                 trace[key].append(value)
             if i == end:
@@ -332,8 +388,10 @@ class ArmGraspScene:
             if i < 250:
                 u = i/250
                 d.ctrl[self.drives] = plan["initial_hand"]+u*u*(3-2*u)*(plan["opening"]-plan["initial_hand"])
-            else:
+            elif closure is None:
                 d.ctrl[self.drives] = plan["opening"]+t*t*(3-2*t)*(plan["grip"]-plan["opening"])
+            else:
+                d.ctrl[self.drives] = closure.at(t)
             mj.mj_step(m, d)
             mj.mj_forward(m, d)
         trace = {key: np.asarray(values) for key, values in trace.items()}

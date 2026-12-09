@@ -15,7 +15,7 @@ from dexdemo.core.task_spec import (
     Predicate, TaskSpec,
 )
 from dexdemo.planning.contracts import digest
-from dexdemo.planning.dexterous_grasp import Contact, GraspCandidate
+from dexdemo.planning.dexterous_grasp import Contact, DexterousGraspPlanner, GraspCandidate
 from dexdemo.simulation.arm_grasp import ARM_LIMITS, BASE_M, P4_IK_SEED, ArmGraspScene
 from dexdemo.simulation.arm_o6 import ARM, URDF
 from dexdemo.simulation.o6 import ROOT
@@ -45,7 +45,8 @@ def load_candidates(name, archive=ARCHIVE):
 
 def serialize_plan(plan):
     return {key: (dict(positions=value.positions.tolist(), times=value.times.tolist())
-                  if key in ("transit", "approach", "lift") else np.asarray(value).tolist())
+                  if key in ("transit", "approach", "lift") else asdict(value)
+                  if key == "finger_closure" else np.asarray(value).tolist())
             for key, value in plan.items()}
 
 
@@ -182,22 +183,183 @@ def run(case, output, archive=ARCHIVE):
                 command_velocity_rad_s=rig.velocity.tolist(), urdf_velocity_rad_s=rig.hardware_velocity.tolist())
 
 
+
+def run_v2(output, phase_a, phase_b0):
+    """Run three policies sequentially under the same per-scene limits."""
+    from dataclasses import replace
+    from scripts.v04_b0_benchmark import MANIFEST, fixture as b0_fixture
+    import subprocess
+
+    manifest = json.loads(MANIFEST.read_text())
+    oblique = next(item for item in manifest["cases"] if item["id"] == "oblique")
+    oblique_row = next(row for row in json.loads(phase_b0.read_text())["rows"]
+                       if row["case"] == oblique and row["mode"] == "multi_direction")
+    oblique_priors = [GraspCandidate(**{**c, "contacts": tuple(Contact(**item) for item in c["contacts"])})
+                      for c in oblique_row["candidates"] if not c["failures"]]
+    archives = {name: load_candidates(name, phase_a) for name in ("box", "tweezers")}
+    cases = (*CASES, ("oblique_1", "oblique", "start_1", False), ("oblique_2", "oblique", "start_2", False))
+    matrix = [
+        dict(name=name, object=object_name, start=start_name, obstacle=obstacle,
+             candidates={"oblique": 3, "tweezers": 7}.get(object_name, 9),
+             dynamics=0 if obstacle else 3 if object_name == "tweezers" else 2,
+             closure_queries=256 * {"oblique": 3, "tweezers": 7}.get(object_name, 9))
+        for name, object_name, start_name, obstacle in cases
+    ]
+    seed = 0
+    policies = ("fixed", "random", "guided")
+    (output/"manifest.json").write_text(json.dumps(dict(
+        version=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+        working_diff_sha256=sha256(subprocess.check_output(["git", "diff", "--binary", "HEAD"])).hexdigest(),
+        policies=policies, seed=seed, preloads=PRELOADS, ik_seeds_per_preload=12,
+        ik_iterations=200, open_after_success=1, matrix=matrix, mujoco=mj.__version__,
+        oblique_fixture=oblique, phase_a_sha256=sha256(phase_a.read_bytes()).hexdigest(),
+        phase_b0_sha256=sha256(phase_b0.read_bytes()).hexdigest(),
+        closure_count_unit="one midpoint FK and pair distance batch"), indent=2)+"\n")
+    results = []
+    for policy in policies:
+        for limit in matrix:
+            started = perf_counter()
+            name, object_name = limit["name"], limit["object"]
+            directory = output/policy/name
+            directory.mkdir(parents=True)
+            scene = b0_fixture(oblique) if object_name == "oblique" else fixture(object_name)
+            if limit["obstacle"] == "swept":
+                scene = replace(scene, obstacles=(Box("swept_guard", (0., -.08, .181), (.019, .015, .014)),))
+            elif limit["obstacle"]:
+                scene = replace(scene, obstacles=(Box("approach_guard", (0., 0., .245), (.17, .17, .025)),))
+            planner = DexterousGraspPlanner()
+            rig = ArmGraspScene(scene, planner.hand)
+            start = P4_IK_SEED + STARTS[limit["start"]]
+            hand_start = np.clip([.11, 1.19, .38, .40, .32, .28], *rig.hand.bounds.T)
+            priors = (oblique_priors if object_name == "oblique" else archives[object_name])[:limit["candidates"]]
+            if policy == "fixed":
+                proposals = ((candidate, None, {}) for candidate in priors)
+            else:
+                proposals = planner.proposals(scene, limit["candidates"], seed, strategy=policy, priors=priors)
+            remaining = [limit["closure_queries"]]
+            dynamics = 0
+            rows, feedback = [], None
+            while True:
+                proposed = perf_counter()
+                try:
+                    candidate, closure, metadata = proposals.send(feedback)
+                except StopIteration:
+                    break
+                row = dict(candidate=asdict(candidate), proposal=metadata,
+                           generation_seconds=perf_counter()-proposed, attempts=[])
+                rows.append(row)
+                feedback = {"stage": "contact" if "InsufficientContactForce" in candidate.failures else "geometry"}
+                if candidate.failures or metadata.get("duplicate"):
+                    row["feedback"] = feedback
+                    continue
+                for preload in PRELOADS:
+                    diagnostics = {}
+                    attempt = dict(preload_rad=preload, diagnostics=diagnostics)
+                    rows[-1]["attempts"].append(attempt)
+                    plan_started = perf_counter()
+                    try:
+                        plan = rig.plan(candidate, start, current_hand=hand_start, preload=preload,
+                                        seed=seed, diagnostics=diagnostics, closure_fractions=closure,
+                                        closure_budget=remaining)
+                    except ValueError as exc:
+                        failure = str(exc)
+                        attempt.update(failure=failure, plan_seconds=perf_counter()-plan_started)
+                        if "ClosureCollision" in failure:
+                            stage = "closure"
+                        elif "KinematicUnreachable" in failure:
+                            stage = "ik"
+                        else:
+                            stage = "geometry"
+                        feedback = {**diagnostics, "stage": stage}
+                        if failure in ("InitialCollision", "NoJointPlan:KinematicUnreachable"):
+                            break
+                        continue
+                    attempt.update(plan=serialize_plan(plan), plan_seconds=perf_counter()-plan_started)
+                    feedback = {"stage": "path", **diagnostics}
+                    if limit["obstacle"]:
+                        attempt["negative_control_failed"] = True
+                        break
+                    if dynamics >= limit["dynamics"]:
+                        break
+                    dynamics += 1
+                    for close in (True, False):
+                        simulated = perf_counter()
+                        verdict, trace = rig.run(plan, close=close, grasp_settle_s=SETTLE, telemetry=True)
+                        path = directory / f"{candidate.index:02}-{preload:.3f}-{int(close)}.npz"
+                        np.savez_compressed(path, **trace)
+                        key = "physical" if close else "open_control"
+                        error = trace["hand_error_rad"]
+                        force = trace["hand_force_nm"]
+                        margin = trace["hand_force_margin_nm"]
+                        attempt[key] = dict(**asdict(verdict), trace=str(path.relative_to(output)),
+                                            sha256=sha256(path.read_bytes()).hexdigest(),
+                                            seconds=perf_counter()-simulated,
+                                            tracking_error_rad=float(np.max(abs(error))),
+                                            peak_drive_nm=float(np.max(abs(force))))
+                        if margin.size:
+                            attempt[key]["load_margin_nm"] = float(margin.min())
+                        if close and not verdict.success:
+                            break
+                    measured = attempt["physical"]
+                    feedback = {**diagnostics, "stage": "dynamics",
+                                "tracking_error_rad": measured["tracking_error_rad"],
+                                "slip_m": measured["max_slip_m"]}
+                    if "load_margin_nm" in measured:
+                        feedback["load_margin_nm"] = measured["load_margin_nm"]
+                        if feedback["load_margin_nm"] <= 1e-6:
+                            feedback["stage"] = "load"
+                    if measured["success"] or dynamics >= limit["dynamics"]:
+                        break
+                row["feedback"] = feedback
+                if any(a.get("physical", {}).get("success") for a in row["attempts"]):
+                    break
+            attempts = [a for row in rows for a in row["attempts"]]
+            counts = dict(
+                proposals=len(rows), unique=sum(not row["proposal"].get("duplicate") for row in rows),
+                geometry=sum(not row["candidate"]["failures"] for row in rows),
+                ik_queries=sum(a["diagnostics"].get("ik_calls", 0) for a in attempts),
+                ik_seeds=sum(a["diagnostics"].get("ik_seeds", 0) for a in attempts),
+                approach_ik=sum(a["diagnostics"].get("approach_ik_passes", 0) for a in attempts),
+                closure_checks=sum(a["diagnostics"].get("closure_checks", 0) for a in attempts),
+                closure_rejections=sum(a["diagnostics"].get("closure_rejections", 0) for a in attempts),
+                closure_queries=limit["closure_queries"]-remaining[0],
+                path_searches=sum(a["diagnostics"].get("path_searches", 0) for a in attempts),
+                planned=sum("plan" in a for a in attempts), dynamics=dynamics,
+                physical_passes=sum(a.get("physical", {}).get("success", False) for a in attempts),
+                open_passes=sum(a.get("open_control", {}).get("success", False) for a in attempts),
+                open_controls=sum("open_control" in a for a in attempts),
+                obstacle_leaks=sum(a.get("negative_control_failed", False) for a in attempts))
+            result = dict(policy=policy, case=name, counts=counts, seconds=perf_counter()-started, rows=rows)
+            results.append(result)
+            (directory/"result.json").write_text(json.dumps(result, indent=2, allow_nan=False)+"\n")
+            print(policy, name, counts, flush=True)
+    (output/"report.json").write_text(json.dumps(results, indent=2, allow_nan=False)+"\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--motion-v2", action="store_true")
     parser.add_argument("--phase-a-report", type=Path, default=ARCHIVE)
+    parser.add_argument("--phase-b0-report", type=Path, default=Path("docs/evidence/v04_b0/report.json"))
     args = parser.parse_args()
+    if args.motion_v2 and args.workers != 1:
+        parser.error("--motion-v2 requires --workers 1")
     if not args.phase_a_report.is_file():
         parser.error("generate the phase A report first or pass --phase-a-report")
+    if args.motion_v2 and not args.phase_b0_report.is_file():
+        parser.error("generate the phase B0 report first or pass --phase-b0-report")
     args.output.mkdir(parents=True)
+    if args.motion_v2:
+        run_v2(args.output, args.phase_a_report, args.phase_b0_report)
+        return
     started = perf_counter()
     if args.workers == 1:
         results = [run(case, args.output, args.phase_a_report) for case in CASES]
     else:
         with ProcessPoolExecutor(args.workers) as workers:
-            results = list(workers.map(run, CASES, [args.output]*len(CASES),
-                                       [args.phase_a_report]*len(CASES)))
+            results = list(workers.map(run, CASES, [args.output]*len(CASES), [args.phase_a_report]*len(CASES)))
     assets = {str(path.relative_to(Path.cwd())): sha256(path.read_bytes()).hexdigest()
               for base in (ARM, ROOT) for path in sorted(base.rglob("*")) if path.is_file()}
     report = dict(backend="mujoco_cpu_damped_flange_ik_rrt", mujoco=mj.__version__,

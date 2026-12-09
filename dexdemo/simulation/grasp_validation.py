@@ -4,6 +4,8 @@ from dataclasses import dataclass
 import mujoco as mj
 import numpy as np
 
+from dexdemo.planning.arm_grasp import FingerClosure
+
 from .grasp_scene import APPROACH, LIFT, GraspModel
 
 
@@ -106,7 +108,7 @@ def bottom_height(rig):
     return min(lowest)
 
 
-def validate_grasp(scene, hand, candidate, *, close=True, preload=.025, drive=None):
+def validate_grasp(scene, hand, candidate, *, close=True, preload=.025, drive=None, closure=None):
     """Run from a fresh separated initial state. Update only actuator targets."""
     if not np.isfinite(preload) or not 0 <= preload <= .15:
         raise ValueError("invalid preload in radians")
@@ -131,6 +133,10 @@ def validate_grasp(scene, hand, candidate, *, close=True, preload=.025, drive=No
     opening = np.asarray(candidate.opening)
     target = np.asarray(candidate.controls)
     goal = np.clip(target + preload*np.sign(target-opening), *hand.bounds.T)
+    if closure is not None:
+        if not isinstance(closure, FingerClosure):
+            raise ValueError("invalid fixed-palm closure")
+        closure.validate(opening, goal, hand.bounds, hand.names)
     rig.initialize_hand(opening, APPROACH)
     gap = min(mj.mj_geomDistance(m, d, a, b, .5, None)
               for a in rig.hand_geoms for b in rig.object_geoms)
@@ -180,7 +186,11 @@ def validate_grasp(scene, hand, candidate, *, close=True, preload=.025, drive=No
         closing_steps = 550 if drive is None else drive.closing_steps
         progress = ramp(index, CLOSE_START, closing_steps) if close else 0.
         height = APPROACH*(1-ramp(index, 150, 650)) + LIFT*ramp(index, LIFT_START, 650)
-        rig.command(opening + progress*(goal-opening), height)
+        if closure is None:
+            controls = opening + progress*(goal-opening)
+        else:
+            controls = closure.at((index-CLOSE_START)/closing_steps if close else 0.)
+        rig.command(controls, height)
         mj.mj_step(m, d)
         mj.mj_forward(m, d)
     trace = {key: np.asarray(values) for key, values in trace.items()}

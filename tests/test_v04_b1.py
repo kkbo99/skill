@@ -76,3 +76,39 @@ def test_closure_sweep_finds_interior_and_rejects_uncertain():
     assert not certify_sweep(lambda t: np.array([abs(t - .273) - .004]), np.array([1.]))
     assert certify_sweep(lambda t: np.array([abs(t - .273) + .004]), np.array([1.]))
     assert not certify_sweep(lambda t: np.array([0.]), np.array([1.]), max_depth=2)
+
+
+def test_staged_closure_has_independent_channels_and_exact_endpoints():
+    from dexdemo.planning.arm_grasp import FingerClosure
+
+    opening = [.1] * 6
+    grip = [.5] * 6
+    key = [.1, .1, .4, .4, .4, .4]
+    closure = FingerClosure([0., .5, 1.], [opening, key, grip])
+    np.testing.assert_allclose(closure.at(-1.), opening)
+    np.testing.assert_allclose(closure.at(.5), key)
+    np.testing.assert_allclose(closure.at(2.), grip)
+    np.testing.assert_allclose(closure.at(.25), [.1, .1, .25, .25, .25, .25])
+    with pytest.raises(ValueError, match="fixed palm and arm"):
+        FingerClosure([0., 1.], [opening, grip], arm_positions=[[0.] * 7] * 2)
+    with pytest.raises(ValueError, match="closure times"):
+        FingerClosure([0., 0., 1.], [opening, key, grip])
+
+
+def test_guided_proposal_responds_to_continuous_ik_residual():
+    from dexdemo.planning.dexterous_grasp import DexterousGraspPlanner
+    from scripts.v04_grasp_benchmark import fixture
+
+    scene = fixture("box")
+    planner = DexterousGraspPlanner()
+    prior = planner.plan(scene, budget=1)
+    results = []
+    for residual in ([.008, 0., 0., 0., 0., 0.], [-.008, 0., 0., 0., 0., 0.]):
+        sequence = planner.proposals(scene, budget=2, seed=0, strategy="guided", priors=prior)
+        parent, _, _ = next(sequence)
+        _, _, metadata = sequence.send({"stage": "ik", "ik_residual_m_rad": residual})
+        assert metadata["parent"] == parent.index
+        results.append(metadata["delta_position_m"])
+        with pytest.raises(StopIteration):
+            next(sequence)
+    np.testing.assert_allclose(np.subtract(*results), [-.016, 0., 0.])

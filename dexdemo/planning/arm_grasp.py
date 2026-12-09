@@ -57,6 +57,60 @@ class TimedPath:
         return self.positions[i] + t*t*(3-2*t)*(self.positions[i+1]-self.positions[i])
 
 
+@dataclass(frozen=True)
+class FingerClosure:
+    """Six driver targets on a normalized time axis for fixed-palm closure."""
+
+    times: tuple
+    positions: tuple
+    channels: tuple | None = None
+    arm_positions: tuple | None = None
+    palm_poses: tuple | None = None
+
+    def __post_init__(self):
+        if self.arm_positions is not None or self.palm_poses is not None:
+            raise ValueError("closure requires a fixed palm and arm")
+        times = np.asarray(self.times, dtype=float)
+        positions = np.asarray(self.positions, dtype=float)
+        if (times.ndim != 1 or not 2 <= len(times) <= 4
+                or times[0] != 0. or times[-1] != 1. or not np.all(np.diff(times) > 0)):
+            raise ValueError("invalid closure times")
+        if positions.shape != (len(times), 6) or not np.isfinite(positions).all():
+            raise ValueError("invalid closure positions")
+        if self.channels is not None:
+            channels = tuple(self.channels)
+            if (len(channels) != 6 or not all(isinstance(name, str) and name for name in channels)
+                    or len(set(channels)) != 6):
+                raise ValueError("invalid closure channel names")
+            object.__setattr__(self, "channels", channels)
+        object.__setattr__(self, "times", tuple(times))
+        object.__setattr__(self, "positions", tuple(map(tuple, positions)))
+
+    def at(self, progress):
+        if progress <= 0.:
+            return np.asarray(self.positions[0])
+        if progress >= 1.:
+            return np.asarray(self.positions[-1])
+        right = min(int(np.searchsorted(self.times, progress, side="right")), len(self.times) - 1)
+        left = right - 1
+        u = (progress - self.times[left]) / (self.times[right] - self.times[left])
+        start, end = np.asarray(self.positions[left]), np.asarray(self.positions[right])
+        return start + u*u*(3-2*u)*(end-start)
+
+    def validate(self, opening, grip, bounds, channels):
+        if self.channels != tuple(channels):
+            raise ValueError("closure channel order does not match the hand")
+        opening, grip = np.asarray(opening), np.asarray(grip)
+        positions = np.asarray(self.positions)
+        if (not np.array_equal(positions[0], opening) or not np.array_equal(positions[-1], grip)
+                or np.any((positions < bounds[:, 0]) | (positions > bounds[:, 1]))):
+            raise ValueError("closure endpoints or joint limits do not match the grasp")
+        lower, upper = np.minimum(opening, grip), np.maximum(opening, grip)
+        if (np.any((positions < lower) | (positions > upper))
+                or np.any(np.diff(positions, axis=0) * np.sign(grip-opening) < 0.)):
+            raise ValueError("closure must progress monotonically between grasp endpoints")
+
+
 def time_path(path, velocity, *, minimum_total=0.):
     positions = np.asarray(path, dtype=float)
     velocity = np.asarray(velocity, dtype=float)
@@ -96,4 +150,5 @@ class ArmIK:
             j = jac[:, :7]
             delta = j.T @ np.linalg.solve(j@j.T + np.eye(6)*2e-6, error)
             q = np.clip(q+delta/max(1., np.max(abs(delta))/.12), *self.limits.T)
+        self.failure_residual = error.copy()
         raise ValueError("KinematicUnreachable")
