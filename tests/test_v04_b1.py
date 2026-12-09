@@ -55,3 +55,24 @@ def test_joint_execution_rejects_unreached_palm_target():
     wrong, same_motion = rig.run({**plan, "palm_target": wrong_pose}, grasp_settle_s=.22)
     assert "ArmPalmTracking" in wrong.failures
     np.testing.assert_array_equal(same_motion["ctrl"], trace["ctrl"])
+
+
+def test_multidirectional_pose_targets_keep_lift_vertical():
+    from dexdemo.simulation.arm_grasp import phase_palm_target
+
+    pose = np.eye(4)
+    pose[:3, 3] = [.2, .1, .15]
+    axis = np.array([.6, 0., .8])
+    np.testing.assert_allclose(phase_palm_target(pose, .1, axis)[:3, 3], [.26, .1, .23])
+    np.testing.assert_allclose(phase_palm_target(pose, .1)[:3, 3], [.2, .1, .25])
+    with pytest.raises(ValueError, match="approach axis"):
+        phase_palm_target(pose, .1, [1., 0., 1.])
+
+
+def test_closure_sweep_finds_interior_and_rejects_uncertain():
+    from dexdemo.simulation.arm_grasp import certify_sweep
+
+    # Lipschitz distance with a small interior collision away from the endpoints.
+    assert not certify_sweep(lambda t: np.array([abs(t - .273) - .004]), np.array([1.]))
+    assert certify_sweep(lambda t: np.array([abs(t - .273) + .004]), np.array([1.]))
+    assert not certify_sweep(lambda t: np.array([0.]), np.array([1.]), max_depth=2)

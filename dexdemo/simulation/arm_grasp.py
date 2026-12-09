@@ -19,6 +19,35 @@ ARM_LIMITS = np.c_[np.maximum(ARM_LIMITS[:, 0], LIMITS[:, 0]),
 P4_IK_SEED = np.array([-1.336789, -1.341315, 2.354493, -1.194652, 2.79394, -.347435, -.632446])
 
 
+WORLD_UP = np.array([0., 0., 1.])
+
+
+def phase_palm_target(pose, distance, outward=None):
+    axis = WORLD_UP if outward is None else np.asarray(outward, dtype=float)
+    if axis.shape != (3,) or not np.isclose(np.linalg.norm(axis), 1.) or axis[2] <= 0:
+        raise ValueError("expected unit approach axis with positive vertical component")
+    target = np.array(pose, copy=True)
+    target[:3, 3] += distance * axis
+    return target
+
+
+def certify_sweep(distances, travel_bound, *, clearance=0., max_depth=12):
+    """Certify each subinterval with a midpoint distance and a displacement bound."""
+    pending = [(0., 1., 0)]
+    while pending:
+        left, right, depth = pending.pop()
+        mid = (left + right) / 2
+        measured = distances(mid)
+        if not np.isfinite(measured).all() or np.any(measured < clearance):
+            return False
+        if np.all(measured - (right - left) / 2 * travel_bound >= clearance):
+            continue
+        if depth == max_depth:
+            return False
+        pending.extend(((mid, right, depth + 1), (left, mid, depth + 1)))
+    return True
+
+
 class ArmGraspScene:
     def __init__(self, scene, hand, *, base=BASE_M, gains=(4000., 180.)):
         root = ET.fromstring(build_xml())
@@ -99,12 +128,70 @@ class ArmGraspScene:
                 return True
         return False
 
-    def plan(self, candidate, start, *, current_hand=None, preload=.004, seed=0):
+    def closure_clear(self, scratch, opening, grip):
+        m = self.model
+        # Sum bounds for serial hinge rotations. Downstream link offsets and the
+        # local geom bounding sphere cover every vertex for every intermediate pose.
+        changes = dict(zip(self.qadr, abs(self.hand.expand(grip) - self.hand.expand(opening))))
+        travel = np.zeros(m.ngeom)
+        for geom in self.hand_geoms:
+            body = m.geom_bodyid[geom]
+            radius = m.geom_rbound[geom] + np.linalg.norm(m.geom_pos[geom])
+            while body:
+                for joint in range(m.body_jntadr[body], m.body_jntadr[body] + m.body_jntnum[body]):
+                    change = changes.get(m.jnt_qposadr[joint], 0.)
+                    if change:
+                        if m.jnt_type[joint] != mj.mjtJoint.mjJNT_HINGE:
+                            raise ValueError("ClosureNonHinge")
+                        travel[geom] += change * (radius + np.linalg.norm(m.jnt_pos[joint]))
+                    # A downstream hinge at a nonzero local anchor also moves
+                    # the body origin by at most twice the anchor offset.
+                    if m.jnt_type[joint] == mj.mjtJoint.mjJNT_HINGE:
+                        radius += 2 * np.linalg.norm(m.jnt_pos[joint])
+                radius += np.linalg.norm(m.body_pos[body])
+                body = m.body_parentid[body]
+
+        excluded = set(m.exclude_signature)
+        explicit = {tuple(sorted(pair)) for pair in zip(m.pair_geom1, m.pair_geom2)}
+        parent_filter = not (m.opt.disableflags & mj.mjtDisableBit.mjDSBL_FILTERPARENT)
+        pairs, bounds = [], []
+        for a in sorted(self.hand_geoms):
+            for b in range(m.ngeom):
+                if (b in self.hand_geoms and b <= a) or b in self.allowed:
+                    continue
+                bound = travel[a] + travel[b]
+                if not bound:
+                    continue
+                pair = tuple(sorted((a, b)))
+                body_a, body_b = map(int, m.geom_bodyid[[a, b]])
+                weld_a, weld_b = map(int, m.body_weldid[[body_a, body_b]])
+                lo, hi = sorted((body_a, body_b))
+                if pair not in explicit:
+                    masks = ((m.geom_contype[a] & m.geom_conaffinity[b])
+                             or (m.geom_contype[b] & m.geom_conaffinity[a]))
+                    parents = weld_a and weld_b and (
+                        m.body_weldid[m.body_parentid[weld_a]] == weld_b
+                        or m.body_weldid[m.body_parentid[weld_b]] == weld_a)
+                    if not masks or weld_a == weld_b or (lo << 16 | hi) in excluded or (parent_filter and parents):
+                        continue
+                pairs.append(pair)
+                bounds.append(bound)
+
+        def distances(t):
+            scratch.qpos[self.qadr] = self.hand.expand((1 - t) * opening + t * grip)
+            mj.mj_forward(m, scratch)
+            if self.blocked(scratch, allow_grasp=True):
+                return np.full(len(pairs) or 1, -np.inf)
+            return np.array([mj.mj_geomDistance(m, scratch, a, b, .1, None) for a, b in pairs])
+
+        return certify_sweep(distances, np.asarray(bounds), clearance=-1e-5)
+
+    def plan(self, candidate, start, *, current_hand=None, preload=.004, seed=0, diagnostics=None):
         start = np.asarray(start, dtype=float)
         if start.shape != (7,) or not np.isfinite(start).all() or np.any(
                 (start < ARM_LIMITS[:, 0]) | (start > ARM_LIMITS[:, 1])):
             raise ValueError("InitialJointLimit")
-        if candidate.failures or candidate.approach_axis is not None:
+        if candidate.failures:
             raise ValueError("UnsupportedOrRejectedCandidate")
         if not np.isfinite(preload) or not 0 <= preload <= .15:
             raise ValueError("InvalidPreload")
@@ -127,6 +214,8 @@ class ArmGraspScene:
         mj.mju_quat2Mat(rotation, quat)
         pose = np.eye(4)
         pose[:3, :3], pose[:3, 3] = rotation.reshape(3, 3), candidate.position
+        outward = candidate.approach_axis
+        pregrasp = phase_palm_target(pose, APPROACH, outward)
         inverse_mount = np.linalg.inv(self.mount)
         ik = ArmIK(m, ARM_LIMITS, self.flange)
 
@@ -140,26 +229,38 @@ class ArmGraspScene:
         if not all(collision_free(start, u) for u in np.linspace(current, opening, 18)):
             raise ValueError("InitialCollision")
         errors = []
+        diagnostics = {} if diagnostics is None else diagnostics
+        diagnostics.update(ik_seeds=0, ik_calls=0, first_approach_ik_passes=0,
+                           approach_ik_passes=0, closure_checks=0, closure_rejections=0,
+                           path_searches=0)
         rng = np.random.default_rng(seed)
         for guess in [start, P4_IK_SEED, *rng.uniform(*ARM_LIMITS.T, (10, 7))]:
             try:
                 targets = []
                 q = guess
-                for h in np.linspace(APPROACH, 0., 22):
+                diagnostics["ik_seeds"] += 1
+                for u in np.linspace(1., 0., 22):
                     goal = pose.copy()
-                    goal[2, 3] += h
+                    goal[:3, 3] += u * (pregrasp[:3, 3] - pose[:3, 3])
+                    diagnostics["ik_calls"] += 1
                     q = ik.solve(goal@inverse_mount, q)
                     targets.append(q)
+                    if len(targets) == 1:
+                        diagnostics["first_approach_ik_passes"] += 1
+                diagnostics["approach_ik_passes"] += 1
                 if not all(edge_free(a, b, collision_free) for a, b in zip(targets, targets[1:])):
                     raise ValueError("ApproachCollision")
                 closed = targets[-1]
-                if not all(collision_free(closed, u, True) for u in np.linspace(opening, grip, 24)):
+                collision_free(closed)
+                diagnostics["closure_checks"] += 1
+                if not self.closure_clear(scratch, opening, grip):
+                    diagnostics["closure_rejections"] += 1
                     raise ValueError("ClosureCollision")
                 lift = [closed]
                 q = closed
                 for h in np.linspace(0., LIFT, 14)[1:]:
-                    goal = pose.copy()
-                    goal[2, 3] += h
+                    goal = phase_palm_target(pose, h)
+                    diagnostics["ik_calls"] += 1
                     q = ik.solve(goal@inverse_mount, q)
                     previous_h = h-LIFT/13
                     subdivisions = max(2, int(np.ceil(np.max(abs(q-lift[-1]))/.016))+1)
@@ -168,11 +269,13 @@ class ArmGraspScene:
                         if not collision_free(qs, grip, True, rise):
                             raise ValueError("LiftCollision")
                     lift.append(q)
+                diagnostics["path_searches"] += 1
                 transit = find_path(start, targets[0], ARM_LIMITS, collision_free, seed=seed)
                 return dict(transit=time_path(transit, self.velocity, minimum_total=1.0),
                             approach=time_path(targets, self.velocity, minimum_total=.95),
                             lift=time_path(lift, self.velocity, minimum_total=.88),
-                            opening=opening, initial_hand=current, grip=grip, palm_target=pose)
+                            opening=opening, initial_hand=current, grip=grip, palm_target=pose,
+                            **({"approach_outward": np.asarray(outward)} if outward is not None else {}))
             except ValueError as exc:
                 errors.append(str(exc))
         raise ValueError("NoJointPlan:"+",".join(dict.fromkeys(errors)))
@@ -242,12 +345,14 @@ class ArmGraspScene:
         scratch = mj.MjData(m)
         errors = []
         for index, height in ((transit_i, APPROACH), (close_i, 0.), (hold_i, LIFT)):
-            target = np.array(plan["palm_target"], copy=True)
-            target[2, 3] += height
+            outward = plan.get("approach_outward") if index == transit_i else None
+            target = phase_palm_target(plan["palm_target"], height, outward)
             scratch.qpos[:] = trace["qpos"][index]
             mj.mj_kinematics(m, scratch)
             error = pose_error(scratch, self.palm, target)
             errors.append([np.linalg.norm(error[:3]), np.linalg.norm(error[3:])])
+        if "approach_outward" in plan:
+            trace["approach_outward"] = np.asarray(plan["approach_outward"])
         trace["phase_pose_error_m_rad"] = np.array(errors)
         return self.verdict(trace), trace
 
@@ -266,6 +371,9 @@ class ArmGraspScene:
 
 def arm_verdict(trace, phases, velocity):
     transit, close, lift, hold = phases
+    displacement = trace["palm_m"][:, 2].copy()
+    if "approach_outward" in trace:
+        displacement[:close + 1] = trace["palm_m"][:close + 1] @ trace["approach_outward"]
     return evaluate_trace(trace, trace["initial_gap_m"], phases=(close, lift, hold),
-                          approach_start=transit, displacement=trace["palm_m"][:, 2],
+                          approach_start=transit, displacement=displacement,
                           joint_limits=ARM_LIMITS, joint_speed=velocity)
