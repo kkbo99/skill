@@ -1,0 +1,309 @@
+{
+  "schema": 1,
+  "assets": [
+    {
+      "id": "ycb_bottle",
+      "category": "bottle",
+      "split": "development",
+      "kind": "rigid",
+      "license": "CC-BY-4.0",
+      "provenance": {
+        "source": "https://ycb-benchmarks.s3.amazonaws.com/index.html",
+        "version": "006_mustard_bottle/google_16k, immutable by SHA-256",
+        "attribution": "Berk Calli et al., Yale-CMU-Berkeley Object and Model Set"
+      },
+      "acquisition": {
+        "url": "https://ycb-benchmarks.s3.amazonaws.com/data/google/006_mustard_bottle_google_16k.tgz",
+        "format": "tar",
+        "sha256": "992621f78a4fa6267da71418e530cd547bd066775da0242e578ddfb561d7cb5d",
+        "members": {
+          "scan.obj": {
+            "path": "006_mustard_bottle/google_16k/textured.obj",
+            "sha256": "aa81d47a5c37431c7c0b602e78982091af97219bff03ad5a63dc0f7e94153b19"
+          },
+          "source_kinbody.xml": {
+            "path": "006_mustard_bottle/google_16k/kinbody.xml",
+            "sha256": "144a3707f5a85e91538e6e9b635a28f0833c4db466ba2906146988b0891ed958"
+          }
+        }
+      },
+      "physical": {
+        "mass_kg": 0.12,
+        "friction": 0.75,
+        "confidence": {
+          "mass": "simulation_assumption",
+          "friction": "simulation_assumption",
+          "com_inertia": "derived_from_collision_hulls",
+          "geometry": "source_scan",
+          "measured": []
+        }
+      },
+      "geometry": {
+        "metres_per_unit": 1.0,
+        "coacd_threshold": 0.055,
+        "visual": "scan.obj",
+        "collision": "CoACD",
+        "rgba": [
+          0.93,
+          0.7,
+          0.15,
+          1
+        ]
+      },
+      "regions": {
+        "grasp": "all collision pieces; no semantic hold-out masks",
+        "preserve": []
+      }
+    },
+    {
+      "id": "ycb_mug",
+      "category": "mug",
+      "split": "validation",
+      "kind": "rigid",
+      "license": "CC-BY-4.0",
+      "provenance": {
+        "source": "https://ycb-benchmarks.s3.amazonaws.com/index.html",
+        "version": "025_mug/google_16k, immutable by SHA-256",
+        "attribution": "Berk Calli et al., Yale-CMU-Berkeley Object and Model Set"
+      },
+      "acquisition": {
+        "url": "https://ycb-benchmarks.s3.amazonaws.com/data/google/025_mug_google_16k.tgz",
+        "format": "tar",
+        "sha256": "4b640afc1baaa940b66948d1e59426d8da2c5a16558c7c7a118bbe28d0737de5",
+        "members": {
+          "scan.obj": {
+            "path": "025_mug/google_16k/textured.obj",
+            "sha256": "2d40b407e9e97402de788bebaa703ff03d682da95318db5ff9bfa1aa083b3a57"
+          },
+          "source_kinbody.xml": {
+            "path": "025_mug/google_16k/kinbody.xml",
+            "sha256": "602710ac679f8a3f8d562a808017d9a7dd8cd8a4167cad233fa707f2e555f90c"
+          }
+        }
+      },
+      "physical": {
+        "mass_kg": 0.105,
+        "friction": 0.75,
+        "confidence": {
+          "mass": "simulation_assumption",
+          "friction": "simulation_assumption",
+          "com_inertia": "derived_from_collision_hulls",
+          "geometry": "source_scan",
+          "measured": []
+        }
+      },
+      "geometry": {
+        "metres_per_unit": 1.0,
+        "coacd_threshold": 0.027,
+        "visual": "scan.obj",
+        "collision": "CoACD",
+        "rgba": [
+          0.65,
+          0.24,
+          0.14,
+          1
+        ]
+      },
+      "regions": {
+        "grasp": "all collision pieces; no semantic hold-out masks",
+        "preserve": [
+          "handle aperture",
+          "mouth"
+        ]
+      }
+    },
+    {
+      "id": "ycb_bowl",
+      "category": "bowl",
+      "split": "unseen_test",
+      "kind": "rigid",
+      "license": "CC-BY-4.0",
+      "provenance": {
+        "source": "https://ycb-benchmarks.s3.amazonaws.com/index.html",
+        "version": "024_bowl/google_16k, immutable by SHA-256",
+        "attribution": "Berk Calli et al., Yale-CMU-Berkeley Object and Model Set"
+      },
+      "acquisition": {
+        "url": "https://ycb-benchmarks.s3.amazonaws.com/data/google/024_bowl_google_16k.tgz",
+        "format": "tar",
+        "sha256": "ac73b566d4f17c3cd5956684875c3a20dd4c8777821df62f5fee81f6b7751868",
+        "members": {
+          "scan.obj": {
+            "path": "024_bowl/google_16k/textured.obj",
+            "sha256": "0f134a66c903353a157d8bb10c901c824462438e4dbf7b72d800d535190f0c35"
+          },
+          "source_kinbody.xml": {
+            "path": "024_bowl/google_16k/kinbody.xml",
+            "sha256": "0b52e2f7cf09dcdc2eb7f6d58e22dbaeda3a6b8e8ab2c09fa0747e84bb32a7a0"
+          }
+        }
+      },
+      "physical": {
+        "mass_kg": 0.06,
+        "friction": 0.75,
+        "confidence": {
+          "mass": "simulation_assumption",
+          "friction": "simulation_assumption",
+          "com_inertia": "derived_from_collision_hulls",
+          "geometry": "source_scan",
+          "measured": []
+        }
+      },
+      "geometry": {
+        "metres_per_unit": 1.0,
+        "coacd_threshold": 0.027,
+        "visual": "scan.obj",
+        "collision": "CoACD",
+        "rgba": [
+          0.2,
+          0.5,
+          0.74,
+          1
+        ]
+      },
+      "regions": {
+        "grasp": "all collision pieces; no semantic hold-out masks",
+        "preserve": [
+          "rim",
+          "cavity"
+        ]
+      }
+    },
+    {
+      "id": "robocasa_microwave032",
+      "category": "microwave",
+      "split": "validation",
+      "kind": "revolute",
+      "license": "CC-BY-4.0",
+      "provenance": {
+        "source": "https://github.com/robocasa/robocasa/blob/be22d659b02db8f6d7f3a3c3edc742934fdcbaae/README.md#license",
+        "upstream": "https://utexas.box.com/shared/static/idbncsadpnaz1jfl4i6m8qejawk7p9pi.zip",
+        "version": "0cf51d45ab07fce13c4733ee1fe20bb01399768c",
+        "attribution": "RoboCasa365 and Lightwheel fixture asset authors",
+        "transport_note": "Third-party byte-range mirror; licensing follows pinned upstream asset declaration."
+      },
+      "acquisition": {
+        "url": "https://huggingface.co/datasets/IIFAN/robocasa365-lightwheel-fixtures/resolve/0cf51d45ab07fce13c4733ee1fe20bb01399768c/fixtures_lightwheel.zip?download=true",
+        "format": "range_zip",
+        "size": 529745465,
+        "bundle_sha256_upstream_claim": "62c1c87776edda9b7c42dda7b00781a1e5a7f90acc3e49d06c39c9545cbd6c3e",
+        "members": {
+          "model.xml": {
+            "path": "fixtures/microwaves/Microwave032/model.xml",
+            "sha256": "e68287a1c2fff2ad9752cfedac79c89bc681d5523e0ae9e8a80fc712e92d985e"
+          },
+          "Body001.obj": {
+            "path": "fixtures/microwaves/Microwave032/visuals/Body001.obj",
+            "sha256": "f53ca5f3bc39b0890bb8e270ef28f1c0fd0dabb223e84c9bcb704503094084e7"
+          },
+          "Button001.obj": {
+            "path": "fixtures/microwaves/Microwave032/visuals/Button001.obj",
+            "sha256": "a84b8e0b08d406359b41ffae04336d14313f2809905b59b026e4ba9d686f6336"
+          },
+          "Button002.obj": {
+            "path": "fixtures/microwaves/Microwave032/visuals/Button002.obj",
+            "sha256": "77596de21bae372b5890a6ff6e8749b9efd75172379b9303bddf8f8ae7a7ac76"
+          },
+          "Disc001.obj": {
+            "path": "fixtures/microwaves/Microwave032/visuals/Disc001.obj",
+            "sha256": "3991b2be89e89400cdb59d1ad6c08ab51ccab0d8aba731099c8fcf2d1f33187b"
+          },
+          "Knob001.obj": {
+            "path": "fixtures/microwaves/Microwave032/visuals/Knob001.obj",
+            "sha256": "a8c6901aba23c31543366baf43fe738112ff07f36d75bfa7d5c56df9955c5bb5"
+          },
+          "T_BC001.png": {
+            "path": "fixtures/microwaves/Microwave032/visuals/T_BC001.png",
+            "sha256": "d3775f16e00dce1890f18ad96793181f987e29a4bec0e61f0fb4c227b1369592"
+          },
+          "door.obj": {
+            "path": "fixtures/microwaves/Microwave032/visuals/door.obj",
+            "sha256": "0616b826733c9445e6811fc12e381fbd2fb6db71121e68822d758c1a08f99899"
+          },
+          "door_Clear.obj": {
+            "path": "fixtures/microwaves/Microwave032/visuals/door_Clear.obj",
+            "sha256": "f60b8fc157ce9acb239da8e1604e9f5d6e676509af7ba3f2b569d3d252108f46"
+          }
+        }
+      },
+      "physical": {
+        "friction": 0.75,
+        "screen_load_kg": 0.05,
+        "confidence": {
+          "joint_parameters": "source_original",
+          "physical_mass_inertia": "MuJoCo derived from upstream collision geometry and default density",
+          "screen_load": "simulation_assumption",
+          "force_screen_friction": "simulation_assumption",
+          "measured": []
+        }
+      },
+      "geometry": {
+        "metres_per_unit": 1,
+        "visual": "source MJCF mesh dependencies",
+        "collision": "source boxes and cylinders"
+      },
+      "regions": {
+        "grasp": [
+          "door_handle_main"
+        ],
+        "moving_body": "door",
+        "joint": "microjoint",
+        "interior": "reg_int"
+      }
+    },
+    {
+      "id": "ycb_lemon",
+      "category": "fruit",
+      "split": "development",
+      "kind": "rigid",
+      "license": "CC-BY-4.0",
+      "provenance": {
+        "source": "https://ycb-benchmarks.s3.amazonaws.com/index.html",
+        "version": "014_lemon/google_16k, immutable by SHA-256",
+        "attribution": "Berk Calli et al., Yale-CMU-Berkeley Object and Model Set"
+      },
+      "acquisition": {
+        "url": "https://ycb-benchmarks.s3.amazonaws.com/data/google/014_lemon_google_16k.tgz",
+        "format": "tar",
+        "sha256": "5b18a5c7b097893cbd1a5c12ef8ee03aa0b62d300a9610377f1b131575da5a45",
+        "members": {
+          "scan.obj": {
+            "path": "014_lemon/google_16k/textured.obj",
+            "sha256": "3c70b40ef12a5fad1da5701b8c49df3ffbf964b5a2f23ae4bd8008dcc3b6a1b1"
+          },
+          "source_kinbody.xml": {
+            "path": "014_lemon/google_16k/kinbody.xml",
+            "sha256": "767ff04cda5fe28f758deaa4dd539dc374ade849376ca199ebbc9e8ef009ef3c"
+          }
+        }
+      },
+      "physical": {
+        "mass_kg": 0.07,
+        "friction": 0.75,
+        "confidence": {
+          "mass": "simulation_assumption",
+          "friction": "simulation_assumption",
+          "com_inertia": "derived_from_collision_hulls",
+          "geometry": "source_scan",
+          "measured": []
+        }
+      },
+      "geometry": {
+        "metres_per_unit": 1.0,
+        "coacd_threshold": 0.055,
+        "visual": "scan.obj",
+        "collision": "CoACD",
+        "rgba": [
+          0.96,
+          0.77,
+          0.08,
+          1
+        ]
+      },
+      "regions": {
+        "grasp": "all collision pieces; no semantic hold-out masks",
+        "preserve": []
+      }
+    }
+  ]
+}

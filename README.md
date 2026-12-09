@@ -1,14 +1,28 @@
-# Dexterous Hand Agent Demo · V0.3 P0–P3
+# Training-Free 灵巧手工具操作框架 · V0.4 仿真基线
+
+[工程工作台](docs/index.md) · [项目状态](docs/project/STATUS.md) · [交接](docs/project/HANDOFF.md) · [架构和数据流](docs/architecture/current.md) · [模块索引](docs/architecture/module-registry.md) · [实验与验收](docs/project/reports.md)
+
+项目以被动镊子为首个任务，使用 OpenRUA、已知几何、数值优化和 MuJoCo。Control 持有授权并独立验证动作结果。七轴与 O6 的 V0.4 候选规划运行在离线实验脚本。
 
 后续重构遵循 [V0.3 工程规范](docs/V0.3_Architecture_and_Refactoring_Specification.md)。参阅 [基线审计](docs/BASELINE.md)、[分阶段验收和 acquire_tool 调用](docs/ACCEPTANCE.md)、[Fake HTTP 复现](docs/PLANNING.md)。
 
 已有 V0.2 镜像时，运行 `scripts/verify_workspace.sh demo` 只读挂载当前源码、配置及测试。原版 `scripts/run_tests.sh` 只测镜像内文件。重新打包当前版本时先 `export DEXDEMO_TAG=v0.3`，再运行下方构建、测试和启动命令，保留 V0.2 镜像。新版 Compose 为 Control 日志新增专用卷，需要使用新版构建。Fake 协议探针与 legacy Mock 执行相互独立。真机取镊和电池运动保持禁用。
 
+## V0.4 通用抓取
+
+[增量规范和基线审计](docs/V0.4_Incremental_Specification.md) · [阶段 A 结果及复现](docs/V0.4_Phase_A.md)
+
+审查环境按 [资产版本与校验](docs/project/assets.md) 准备。无资产时可运行软件回归，装入授权资产后运行对应仿真用例。
+
+阶段 A 提供离线 O6 抓取候选生成与 MuJoCo 验证。五种名义物体共用同一规划器，证据来自竖直腕部试验台。
+
+[B0 冻结扰动与审计](docs/V0.4_B0.md) · [B1 七轴与 O6 联合抓取](docs/V0.4_B1.md) · [真实资产与桌面场景](docs/V0.4_Real_Assets.md)
+
 ## V0.2 兼容流程
 
 默认从空手启动。机器人通过相机定位支架上的被动镊子，用六自由度灵巧手取镊，测量尖端偏差，再对准、夹取和搬运无电纽扣电池仿真件。默认指定区域为右侧容器，可在 Mock 配置中修改。
 
-> **只在 Mock 和假 ROS2 机器人上验证过，从未连接真机。** 见 [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md)。
+> **此兼容流程以 Mock 和假 ROS2 为验收范围。O6 真实硬件证据限于独立只读反馈。** 见 [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md)。
 
 ## 机器人配置
 
@@ -65,4 +79,4 @@ scripts/start_mock.sh --scripted --faults '{"transport_slip":true}'
 
 本地开发：`uv venv --python 3.11 .venv && uv pip install --python .venv/bin/python -r requirements-dev.txt`，然后 `.venv/bin/python -m pytest`。
 
-文档：[架构](ARCHITECTURE.md) · [真机接入](HARDWARE_INTEGRATION.md) · [测试报告](TEST_REPORT.md) · [DexUMI 复用报告](DEXUMI_REUSE_REPORT.md) · [计划](DEVELOPMENT_PLAN.md)
+文档：[架构](ARCHITECTURE.md) · [真机接入](HARDWARE_INTEGRATION.md) · [实验与验收索引](docs/project/reports.md)

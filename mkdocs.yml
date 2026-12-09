@@ -1,0 +1,82 @@
+site_name: Dexterous Hand Engineering Workspace
+docs_dir: docs
+site_dir: site
+dev_addr: 127.0.0.1:8000
+strict: true
+validation:
+  links:
+    anchors: warn
+    unrecognized_links: info
+
+theme:
+  name: material
+  language: zh
+  font: false
+  features:
+    - navigation.sections
+    - search.highlight
+    - content.code.copy
+  palette:
+    scheme: default
+    primary: indigo
+    accent: teal
+
+plugins:
+  - search:
+      lang:
+        - zh
+        - en
+
+hooks:
+  - scripts/docs/site_links.py
+
+exclude_docs: |
+  /.obsidian/
+
+markdown_extensions:
+  - tables
+  - toc:
+      permalink: true
+      slugify: !!python/object/apply:pymdownx.slugs.slugify {kwds: {case: lower}}
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.arithmatex:
+      generic: true
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-chtml.js
+
+nav:
+  - 工作台: index.md
+  - English: en/index.md
+  - 项目:
+      - 状态: project/STATUS.md
+      - 路线图: project/ROADMAP.md
+      - GitHub Issues: https://github.com/kkbo99/skill/issues
+      - 历史任务快照: project/TASKS.md
+      - 交接: project/HANDOFF.md
+      - 变更记录: project/CHANGELOG.md
+      - 维护和预览: project/maintenance.md
+  - 架构:
+      - 现有架构: architecture/current.md
+      - 目标架构: architecture/target.md
+      - 模块注册表: architecture/module-registry.md
+      - 时序和状态: architecture/sequence-diagrams.md
+      - 源码导航: project/source.md
+      - 决策记录: architecture/adr/index.md
+  - 知识库: knowledge/index.md
+  - 实验验收:
+      - 报告索引: project/reports.md
+      - V0.4 A: V0.4_Phase_A.md
+      - V0.4 B0: V0.4_B0.md
+      - V0.4 B1: V0.4_B1.md
+      - V0.4 真实资产: V0.4_Real_Assets.md
+      - P0–P3: ACCEPTANCE.md
+      - 公开验收摘要: evidence/review/robot-v04.md
+      - 资产来源与校验: project/assets.md

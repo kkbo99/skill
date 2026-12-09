@@ -1,0 +1,23 @@
+{
+  "seed": 19037,
+  "candidate_budget": 24,
+  "rollout_budget": 3,
+  "preloads_rad": [0.004, 0.012, 0.025, 0.0],
+  "modes": ["vertical", "multi_direction"],
+  "cases": [
+    {"id":"nominal","group":"nominal","shape":"capsule","size":[0.017,0.060]},
+    {"id":"translated","group":"position_size","shape":"capsule","size":[0.017,0.060],"xy":[0.083,-0.049]},
+    {"id":"yaw","group":"horizontal_orientation","shape":"capsule","size":[0.017,0.060],"rpy_deg":[90,0,38]},
+    {"id":"small","group":"position_size","shape":"capsule","size":[0.013,0.047]},
+    {"id":"large","group":"position_size","shape":"capsule","size":[0.022,0.071]},
+    {"id":"light","group":"mass","shape":"capsule","size":[0.017,0.060],"mass":0.022},
+    {"id":"heavy","group":"mass","shape":"capsule","size":[0.017,0.060],"mass":0.125},
+    {"id":"low_friction","group":"friction","shape":"capsule","size":[0.017,0.060],"friction":0.24,"explicit_pair_friction":true},
+    {"id":"high_friction","group":"friction","shape":"capsule","size":[0.017,0.060],"friction":1.20,"explicit_pair_friction":true},
+    {"id":"upright","group":"full_pose","shape":"cylinder","size":[0.019,0.034],"rpy_deg":[0,0,0],"support_height":0},
+    {"id":"oblique","group":"full_pose","shape":"box","size":[0.023,0.017,0.018],"rpy_deg":[23,31,-19],"support_height":0},
+    {"id":"novel_ellipsoid","group":"novel_geometry","shape":"ellipsoid","size":[0.027,0.021,0.017],"support_height":0},
+    {"id":"table","group":"support","shape":"capsule","size":[0.017,0.060],"support_height":0},
+    {"id":"low_rails","group":"support","shape":"capsule","size":[0.017,0.060],"support_height":0.026}
+  ]
+}
