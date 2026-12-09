@@ -1,0 +1,104 @@
+{
+  "schema_version": "spec38-matrix-1",
+  "resolution": [256, 192],
+  "stamps_ns": [100000000, 200000000, 300000000],
+  "grid": {"lower_m": [-0.4, -0.4, 0.0], "upper_m": [0.4, 0.4, 0.32], "voxel_m": 0.02},
+  "camera_target_m": [0.0, 0.0, 0.055],
+  "camera_views": {"fixed": [-110, 0.60, 0.43], "wrist": [-58, 0.50, 0.37]},
+  "fovy_deg": 54,
+  "cases": [
+    {
+      "id": "moved_revealed", "split": "development", "seed": 3801,
+      "layout": "block", "target_id": "block",
+      "states": [
+        {"target_m": [-0.12, 0.025, 0.045], "name": "before_move"},
+        {"target_m": [0.13, 0.025, 0.045], "name": "old_site_revealed"},
+        {"target_m": [0.13, 0.025, 0.045], "name": "after_move_reobserved"}
+      ],
+      "events": [{"event_id": "move-revealed", "stamp_ns": 150000000, "target_id": "block", "lower_m": [-0.2, -0.06, 0.015], "upper_m": [0.2, 0.12, 0.13], "phase": "completed", "result": "succeeded"}]
+    },
+    {
+      "id": "occluded_old", "split": "development", "seed": 3802,
+      "layout": "screen", "target_id": "block",
+      "states": [
+        {"target_m": [0.0, 0.055, 0.045], "screen_x_m": -0.28, "name": "old_site_visible"},
+        {"target_m": [0.23, 0.06, 0.045], "screen_x_m": 0.015, "name": "old_site_behind_screen"},
+        {"target_m": [0.23, 0.06, 0.045], "screen_x_m": -0.28, "name": "screen_removed"}
+      ],
+      "events": [{"event_id": "move-behind-screen", "stamp_ns": 150000000, "target_id": "block", "lower_m": [-0.075, -0.04, 0.015], "upper_m": [0.31, 0.13, 0.14], "phase": "completed", "result": "succeeded"}]
+    },
+    {
+      "id": "missing_depth", "split": "development", "seed": 3803,
+      "layout": "block", "target_id": "block",
+      "states": [
+        {"target_m": [0.0, 0.035, 0.045], "name": "before_dropout"},
+        {"target_m": [0.18, 0.035, 0.045], "missing_rectangle": [0.24, 0.80, 0.27, 0.76], "name": "old_site_depth_erased"},
+        {"target_m": [0.18, 0.035, 0.045], "name": "depth_restored"}
+      ],
+      "events": [{"event_id": "move-during-dropout", "stamp_ns": 150000000, "target_id": "block", "lower_m": [-0.07, -0.04, 0.015], "upper_m": [0.26, 0.12, 0.13], "phase": "completed", "result": "succeeded"}]
+    },
+    {
+      "id": "same_class", "split": "development", "seed": 3804,
+      "layout": "twins", "target_id": "cup_a",
+      "states": [
+        {"target_m": [-0.08, 0.025, 0.05], "peer_m": [0.08, 0.025, 0.05], "name": "identical_pair_separated"},
+        {"target_m": [-0.035, 0.052, 0.05], "peer_m": [0.035, -0.014, 0.05], "name": "identical_pair_crossing"},
+        {"target_m": [0.08, 0.025, 0.05], "peer_m": [-0.08, 0.025, 0.05], "name": "identical_pair_swapped"}
+      ],
+      "events": []
+    },
+    {
+      "id": "lid_open_close", "split": "development", "seed": 3805,
+      "layout": "lid", "target_id": "bin",
+      "states": [
+        {"lid_rad": 0.0, "name": "lid_closed"},
+        {"lid_rad": -1.25, "name": "lid_open"},
+        {"lid_rad": 0.0, "name": "lid_closed_again"}
+      ],
+      "events": [
+        {"event_id": "open-lid", "stamp_ns": 150000000, "target_id": "bin", "lower_m": [-0.12, -0.1, 0.046], "upper_m": [0.12, 0.15, 0.24], "phase": "completed", "result": "succeeded"},
+        {"event_id": "close-lid", "stamp_ns": 250000000, "target_id": "bin", "lower_m": [-0.12, -0.1, 0.046], "upper_m": [0.12, 0.15, 0.24], "phase": "completed", "result": "succeeded"}
+      ]
+    },
+    {
+      "id": "cloth_rearranged", "split": "development", "seed": 3806,
+      "layout": "cloth", "target_id": "cloth",
+      "states": [
+        {"cloth_rad": [0.0, 0.0, 0.0], "name": "cloth_flat"},
+        {"cloth_rad": [0.9, 0.35, -0.5], "name": "cloth_folded"},
+        {"cloth_rad": [0.2, -0.1, 0.4], "name": "cloth_partly_unfolded"}
+      ],
+      "events": [{"event_id": "rearrange-cloth", "stamp_ns": 150000000, "target_id": "cloth", "lower_m": [-0.15, -0.12, 0.013], "upper_m": [0.16, 0.13, 0.16], "phase": "completed", "result": "succeeded"}]
+    },
+    {
+      "id": "robot_held", "split": "development", "seed": 3807,
+      "layout": "robot", "target_id": "block",
+      "states": [
+        {"target_m": [0.04, -0.03, 0.045], "robot_m": [0.25, -0.15, 0.13], "name": "before_pickup"},
+        {"target_m": [0.04, -0.03, 0.125], "robot_m": [0.04, -0.03, 0.125], "held": true, "name": "held_in_front_of_old_site"},
+        {"target_m": [-0.17, 0.06, 0.14], "robot_m": [-0.17, 0.06, 0.14], "held": true, "name": "held_object_translated"}
+      ],
+      "events": [{"event_id": "pickup-block", "stamp_ns": 150000000, "target_id": "block", "lower_m": [-0.24, -0.1, 0.015], "upper_m": [0.13, 0.13, 0.24], "phase": "completed", "result": "succeeded"}]
+    },
+    {
+      "id": "failed_operation", "split": "development", "seed": 3808,
+      "layout": "robot", "target_id": "block",
+      "states": [
+        {"target_m": [0.01, 0.025, 0.045], "robot_m": [0.25, -0.15, 0.13], "name": "before_attempt"},
+        {"target_m": [0.01, 0.025, 0.045], "robot_m": [0.035, -0.105, 0.11], "name": "approach_displaces_no_object"},
+        {"target_m": [0.01, 0.025, 0.045], "robot_m": [0.25, -0.15, 0.13], "name": "retreated_object_unchanged"}
+      ],
+      "events": [{"event_id": "failed-pickup", "stamp_ns": 250000000, "target_id": "block", "lower_m": [-0.08, -0.06, 0.015], "upper_m": [0.10, 0.1, 0.15], "phase": "completed", "result": "failed"}]
+    },
+    {
+      "id": "novel_dynamic", "split": "holdout", "seed": 3811,
+      "layout": "novel_link", "target_id": "unknown_link",
+      "states": [
+        {"target_m": [-0.12, -0.035, 0.08], "yaw_deg": -25, "name": "unknown_before_external_motion"},
+        {"target_m": [0.09, 0.055, 0.08], "yaw_deg": 43, "name": "unknown_external_motion"},
+        {"target_m": [0.04, -0.045, 0.08], "yaw_deg": 110, "name": "unknown_rotated_again"}
+      ],
+      "events": []
+    }
+  ]
+}
