@@ -28,3 +28,5 @@
 | ASSETS | 真实资产与桌面布局 | 部分实现 | `dexdemo/simulation/asset_registry.py`, `dexdemo/simulation/real_asset_scene.py`, `scripts/real_asset_benchmark.py` | AssetRegistry.fetch, prepare_scan, TableWorkspace | 固定散列资产、位姿 → 碰撞/视觉几何和布局 | MuJoCo、CoACD、trimesh、资产配置 | 独立资产 benchmark/preview | `tests/test_real_assets.py` | Awaiting Acceptance | [公开验收摘要](../evidence/review/robot-v04.md) | V04-ASSETS | 柠檬腕台通过，真实网格七轴抓取和开门未通过 |
 | FUNCTION | 跨对象通用功能约束 | 待开发 | — | 拟议功能区域及约束接口 | 语义、几何和接触 → 目标/限位约束 | GRASP, ARM | B2–B4 | — | Backlog | — | — | 已有专题镊子实验，通用层待实现 |
 | MEMORY | 通用物理经验检索 | 部分实现 | `scripts/p4a3/library.py`, `dexdemo/core/operation_store.py` | A3 专项检索及 SQLite | 同类胶囊参数/操作 → 专项候选与结构化证据 | A3, WORLD | P4A3 实验 | `tests/test_p4a3.py` | Backlog | — | — | 跨任务库和 Hindsight 待开发 |
+
+| ARCH-TASK | 版本化任务、对象与规划绑定 | 部分实现 | `dexdemo/core/task_spec.py`, `scripts/v04_b1_benchmark.py` | TaskSpec, ObjectState, AffordanceRegion, PlanRequest, PlanResult | Oracle 快照和候选 → 带版本绑定的规划结果 | GRASP, ARM-SIM | B1 benchmark | `tests/test_arch_01.py`, `tests/test_v04_b1.py` | In Progress | [重放摘要](../evidence/review/arch-01.md) | — | [#18](https://github.com/kkbo99/skill/issues/18)，在线 WorldState 和功能动力学待接入 |

@@ -9,7 +9,7 @@
 <g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(20.16 1730.77)">
 <title>imports</title>
 <polygon fill="white" stroke="none" points="-20.16,20.16 -20.16,-1730.77 1597.41,-1730.77 1597.41,20.16 -20.16,20.16"/>
-<text xml:space="preserve" text-anchor="middle" x="788.62" y="-1693.31" font-family="Times,serif" font-size="14.00">Python static imports · 299fb5681f5cfc1e5593fde99f0d8878e81ce1ad · 59 modules / 88 edges</text>
+<text xml:space="preserve" text-anchor="middle" x="788.62" y="-1693.31" font-family="Times,serif" font-size="14.00">Python static imports · 07f667623b56a32a83550e9f6859eb81bea1e0c8 · 59 modules / 88 edges</text>
 <g id="clust1" class="cluster">
 <title>cluster_0</title>
 <polygon fill="white" stroke="#bdcbd8" points="8,-1064 8,-1245 1313.38,-1245 1313.38,-1064 8,-1064"/>
@@ -944,4 +944,4 @@
 </g>
 </g>
 </svg>
-<!-- ast-graph SHA256 b9d5d5293febfe280c2f153b9ea4812c3daf0146e3024cea835aaff45554b7bc -->
+<!-- ast-graph SHA256 040420fd020ced39364adbdf1d67760928af5b3acdddfc4343bf4e22f9ec61a8 -->

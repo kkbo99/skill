@@ -2,7 +2,7 @@
 
 ## 实际 · OpenRUA 到 Mock Control
 
-Source commit: `299fb5681f5cfc1e5593fde99f0d8878e81ce1ad`
+Source commit: `07f667623b56a32a83550e9f6859eb81bea1e0c8`
 
 ```mermaid
 sequenceDiagram
@@ -30,7 +30,7 @@ sequenceDiagram
 
 ## 实际 · 独立 Fake Planning 探针
 
-Source commit: `299fb5681f5cfc1e5593fde99f0d8878e81ce1ad`
+Source commit: `07f667623b56a32a83550e9f6859eb81bea1e0c8`
 
 ```mermaid
 sequenceDiagram
@@ -50,20 +50,23 @@ sequenceDiagram
 
 ## 实际 · B1 仿真链
 
-Source commit: `299fb5681f5cfc1e5593fde99f0d8878e81ce1ad`
+Source commit: `07f667623b56a32a83550e9f6859eb81bea1e0c8`
 
 ```mermaid
 sequenceDiagram
     participant B as B1 benchmark
     participant A as A 抓取报告
+    participant T as TaskSpec / PlanRequest
     participant P as ArmGraspScene / ArmIK
     participant M as MuJoCo
     participant E as 审计文件
     B->>A: 读取已排序候选
-    B->>P: 场景初态和候选
+    B->>T: 绑定任务、场景及关节初态
+    T->>P: 校验快照并传入候选
     P->>M: IK 和碰撞查询
-    P-->>B: 分段计划或拒绝
-    opt 可执行计划
+    P-->>T: 分段计划或拒绝
+    T-->>B: PlanResult
+    opt 可执行且快照仍匹配
         B->>M: 7 臂驱动 + 6 手驱动积分
         M-->>B: qpos、接触和控制轨迹
     end
@@ -72,7 +75,7 @@ sequenceDiagram
 
 ## 实际 · Runtime 操作的常规路径
 
-Source commit: `299fb5681f5cfc1e5593fde99f0d8878e81ce1ad`
+Source commit: `07f667623b56a32a83550e9f6859eb81bea1e0c8`
 
 ```mermaid
 stateDiagram-v2

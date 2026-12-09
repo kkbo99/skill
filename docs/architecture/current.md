@@ -1,12 +1,14 @@
 # 现有架构
 
-本页以 `299fb5681f5cfc1e5593fde99f0d8878e81ce1ad` 的提交树为准。B1 的原始实验基线为 `f4e957c`，随后提交的真实资产增量见 [真实资产报告](../V0.4_Real_Assets.md)。[模块注册表](module-registry.md) 记录实现和验收级别，[目标架构](target.md) 保留演进边界。
+本页以 `07f667623b56a32a83550e9f6859eb81bea1e0c8` 的提交树为准。B1 的原始实验基线为 `f4e957c`，随后提交的真实资产增量见 [真实资产报告](../V0.4_Real_Assets.md)。[模块注册表](module-registry.md) 记录实现和验收级别，[目标架构](target.md) 保留演进边界。
 
 更新当前架构时，在受影响的图、模块或说明旁链接对应 Issue 和验证证据。[GitHub Issues](https://github.com/kkbo99/skill/issues) 记录变更和验收流程，图表与证据保留对应源码版本。 [协作流程 #1](https://github.com/kkbo99/skill/issues/1)
 
+ARCH-01 在 B1 仿真链上绑定任务、Oracle 物体、场景和关节初态。候选结果经快照校验再交给 MuJoCo。现有 Control 与独立 Fake HTTP 保留各自的入口。[数据契约 ADR](adr/09-task-contract.md) · [Issue #18](https://github.com/kkbo99/skill/issues/18)
+
 ## 功能架构
 
-Source commit: `299fb5681f5cfc1e5593fde99f0d8878e81ce1ad`
+Source commit: `07f667623b56a32a83550e9f6859eb81bea1e0c8`
 
 ```mermaid
 flowchart LR
@@ -20,7 +22,11 @@ flowchart LR
     Gateway --> Mock[Mock Adapter]
     Gateway --> ROS[ROS2 Adapter / 受人类授权和冻结配置限制]
     Probe[独立 Fake 探针 + Mock 快照] -->|回环认证 HTTP| Fake[Fake Planning Service]
-    Bench[V0.4 A / B0 / B1 实验脚本] -->|进程内调用| CPU[CPU 候选 / IK / 轨迹]
+    Bench[V0.4 A / B0 实验脚本] -->|进程内调用| CPU[CPU 候选 / IK / 轨迹]
+    B1[B1 benchmark] -->|Oracle 快照| Binding[TaskSpec / PlanRequest]
+    Binding -->|现有候选求解| CPU
+    CPU -->|PlanResult 与快照复核| Review[独立候选检验]
+    Review --> Mujoco
     Assets[独立真实资产实验] -->|固定散列 / 场景组合| CPU
     CPU --> Mujoco[MuJoCo 接触和驱动积分]
     Mujoco --> Evidence[JSON / NPZ / 审计日志]
@@ -30,7 +36,7 @@ flowchart LR
 
 ## 数据流和运行时绑定
 
-Source commit: `299fb5681f5cfc1e5593fde99f0d8878e81ce1ad`
+Source commit: `07f667623b56a32a83550e9f6859eb81bea1e0c8`
 
 ```mermaid
 flowchart TD
