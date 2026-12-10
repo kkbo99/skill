@@ -1,4 +1,4 @@
-"""Bind already-recorded SAM 3.1 image results to a captured RGB-D observation."""
+"""Export historical RGB-only SAM 3.1 images as diagnostic scene fixtures."""
 import argparse
 from hashlib import sha256
 import json
@@ -42,7 +42,7 @@ def export(run, case, observation, output, mapping):
     array = np.stack(masks) if masks else np.empty((0, *frame.valid.shape), bool)
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("xb") as stream:
-        np.savez_compressed(stream, source="semantic_prediction", observation_sha256=fingerprint,
+        np.savez_compressed(stream, source="test_fixture", observation_sha256=fingerprint,
                             masks=array, labels=np.array(labels, dtype=str), local_ids=np.array(ids, dtype=str))
 
 

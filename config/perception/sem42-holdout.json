@@ -1,0 +1,36 @@
+{
+  "cases": [
+    {
+      "id": "sem42_stapler_layout",
+      "scene": "sem42_stapler_layout",
+      "images": ["00-fixed", "00-wrist", "01-fixed", "01-wrist"],
+      "prompts": [
+        {"text": "dishcloth", "label": "dishcloth", "role": "object"},
+        {"text": "cleaning cloth", "label": "dishcloth", "role": "object"},
+        {"text": "trash can", "label": "trash_can", "role": "object"},
+        {"text": "garbage bin", "label": "trash_can", "role": "object"},
+        {"text": "trash can lid", "label": "trash_can_lid", "role": "part", "parent": "trash_can"},
+        {"text": "garbage bin lid", "label": "trash_can_lid", "role": "part", "parent": "trash_can"},
+        {"text": "stapler", "label": "stapler", "role": "object"},
+        {"text": "sponge", "label": "sponge", "role": "negative"},
+        {"text": "banana", "label": "banana", "role": "negative"}
+      ]
+    },
+    {
+      "id": "sem42_sponge_layout",
+      "scene": "sem42_sponge_layout",
+      "images": ["00-fixed", "00-wrist", "01-fixed", "01-wrist"],
+      "prompts": [
+        {"text": "dishcloth", "label": "dishcloth", "role": "object"},
+        {"text": "cleaning cloth", "label": "dishcloth", "role": "object"},
+        {"text": "trash can", "label": "trash_can", "role": "object"},
+        {"text": "garbage bin", "label": "trash_can", "role": "object"},
+        {"text": "trash can lid", "label": "trash_can_lid", "role": "part", "parent": "trash_can"},
+        {"text": "garbage bin lid", "label": "trash_can_lid", "role": "part", "parent": "trash_can"},
+        {"text": "sponge", "label": "sponge", "role": "object"},
+        {"text": "stapler", "label": "stapler", "role": "negative"},
+        {"text": "banana", "label": "banana", "role": "negative"}
+      ]
+    }
+  ]
+}

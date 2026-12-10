@@ -12,6 +12,8 @@ import numpy as np
 
 from dexdemo.core.task_spec import TaskSpec
 from dexdemo.perception.geometry import DEFAULT_DEPTH_RANGE, DepthRange, Surface
+from dexdemo.perception.rgbd import load_observation
+from dexdemo.perception.semantic_observation import load_semantic_observation
 from dexdemo.perception.scene_geometry import (
     GEOMETRY_EVIDENCE_SCHEMA, InstanceMask, SceneGeometry, geometry_version,
 )
@@ -21,7 +23,15 @@ from scripts.perception.reconstruct import observation_pairs
 COLORS = ((201, 171, 41), (104, 117, 234), (105, 172, 65), (192, 95, 201), (30, 140, 250))
 
 
-def read_masks(path, observation, source):
+def read_masks(path, observation, source, *, frame=None, calibration=None):
+    if source == "semantic_prediction":
+        if not calibration:
+            raise ValueError("semantic source requires the acquisition calibration")
+        try:
+            evidence = load_semantic_observation(path)
+        except ValueError as error:
+            raise ValueError("semantic source requires predictor-ingress evidence") from error
+        return evidence.to_instance_masks(frame if frame is not None else load_observation(observation), calibration)
     digest = sha256(observation.read_bytes()).hexdigest()
     with np.load(path, allow_pickle=False) as record:
         if set(record.files) != {"source", "observation_sha256", "masks", "labels", "local_ids"}:
@@ -176,7 +186,26 @@ th,td{text-align:left;white-space:nowrap;padding:6px;border-bottom:1px solid var
 
 
 def run(observations, masks, output, task, kinds, source, *, stationary_scene=False,
-        backend="numpy", depth_ranges=None):
+        backend="numpy", depth_ranges=None, semantic_manifest=None, calibration=None):
+    image_records = {}
+    if source == "semantic_prediction":
+        if semantic_manifest is None or not calibration:
+            raise ValueError("semantic replay requires its prediction manifest and acquisition calibration")
+        from scripts.perception.sem42_predict import parse_cases
+
+        report = json.loads((masks / "report.json").read_text())
+        if report["manifest_sha256"] != sha256(semantic_manifest.read_bytes()).hexdigest():
+            raise ValueError("semantic replay manifest mismatch")
+        for case in parse_cases(json.loads(semantic_manifest.read_text())):
+            for image in case["images"]:
+                key = (case["scene"], image)
+                if key in image_records:
+                    raise ValueError("multiple semantic entries for one capture")
+                image_records[key] = case["id"]
+        archived = {(item["scene"], item["image"]): item for item in report["images"]}
+        if (set(archived) != set(image_records) or len(archived) != len(report["images"])
+                or any(item["case"] != image_records[key] for key, item in archived.items())):
+            raise ValueError("semantic replay observation index mismatch")
     if backend not in ("numpy", "open3d"):
         raise ValueError("unsupported scene surface backend")
     native = None
@@ -186,10 +215,19 @@ def run(observations, masks, output, task, kinds, source, *, stationary_scene=Fa
     output.mkdir(parents=True, exist_ok=False)
     sessions = {}
     pages = []
-    for folder, prefix, paths, pair in observation_pairs(observations):
+    for folder, prefix, paths, pair in observation_pairs(observations, expected_images=
+            set(image_records) if source == "semantic_prediction" else None):
         scene = folder.name
-        batches = {role: read_masks(masks / scene / paths[role].name, paths[role], source)
-                   for role in ("fixed", "wrist")}
+        batches = {}
+        for role, path in paths.items():
+            frame = getattr(pair, role)
+            artifact = masks / scene / path.name
+            if source == "semantic_prediction":
+                key = (scene, path.stem)
+                artifact = masks / image_records[key] / path.stem / "semantic.npz"
+                if sha256(artifact.read_bytes()).hexdigest() != archived[key]["semantic_sha256"]:
+                    raise ValueError("semantic observation artifact changed after inference")
+            batches[role] = read_masks(artifact, path, source, frame=frame, calibration=calibration)
         if scene not in sessions:
             sessions[scene] = SceneGeometry(task=task, kinds=kinds, source=source, stationary_scene=stationary_scene,
                                             surface_backend=native, depth_ranges=depth_ranges)
@@ -222,13 +260,16 @@ def main():
     parser.add_argument("--backend", choices=("numpy", "open3d"), default="numpy")
     parser.add_argument("--source", choices=("semantic_prediction", "oracle_fixture", "test_fixture"),
                         default="semantic_prediction")
+    parser.add_argument("--semantic-manifest", type=Path)
+    parser.add_argument("--calibration")
     args = parser.parse_args()
     ranges = None
     if args.depth_ranges is not None:
         ranges = {camera: DepthRange(**limits)
                   for camera, limits in json.loads(args.depth_ranges.read_text()).items()}
     run(args.observations, args.masks, args.output, TaskSpec.model_validate_json(args.task.read_text()),
-        json.loads(args.kinds.read_text()), args.source, stationary_scene=args.stationary_scene, backend=args.backend, depth_ranges=ranges)
+        json.loads(args.kinds.read_text()), args.source, stationary_scene=args.stationary_scene, backend=args.backend, depth_ranges=ranges,
+        semantic_manifest=args.semantic_manifest, calibration=args.calibration)
 
 
 if __name__ == "__main__":
