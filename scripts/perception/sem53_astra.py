@@ -72,7 +72,16 @@ def image_block(path, digest, size):
     return dict(type="input_image", detail="high", image_url="data:image/png;base64," + base64.b64encode(data).decode())
 
 
-def jobs(plan, images, presentations):
+ZONE_CONTEXT = (
+    "This is a post-meal cleanup competition table. From the robot side facing the table, "
+    "the rear left is the tableware storage zone, the rear right is the waste disposal zone, "
+    "the front left is the crumb zone, and the front right has areas for the cleaning cloth and its rack. "
+    "Directions refer to the table frame. Combine visible structure with zone context. Objects can move. "
+    "When appearance conflicts with the zone or the view does not establish the zone, preserve uncertainty. "
+)
+
+
+def jobs(plan, images, presentations, *, zones=False):
     from scripts.perception.sem44_qwen import PROMPTS
     index = json.loads(verify(plan.read_bytes(), PLAN_HASH))
     reviews = verify((presentations / "requests.jsonl").read_bytes(), REVIEW_HASH)
@@ -88,7 +97,9 @@ def jobs(plan, images, presentations):
                       f"For each candidate give {form} in original pixels, a unique local ID, brief visible "
                       "evidence, and any ambiguity about the parent or part. Use absent if visibly absent, "
                       "unknown if evidence is insufficient. For both return an empty list.")
-            yield arm, row, [block], prompt
+            yield arm, row, [block], (ZONE_CONTEXT + prompt if zones else prompt)
+    if zones:
+        return
     for key in index["review_ids"]:
         row = review[key]
         blocks = [image_block(presentations / view["file"], view["sha256"], view["size"]) for view in row["views"]]
@@ -97,14 +108,15 @@ def jobs(plan, images, presentations):
 
 def run(args):
     import openai
-    tasks = list(jobs(args.plan, args.images, args.presentations))
+    tasks = list(jobs(args.plan, args.images, args.presentations, zones=args.zones))
     # Fixed short prompt + schema, at most two PNGs <=800x500 each at high detail.
     # Reserve 32k input tokens charging even cache writes at $20/M, 2048 output at $40/M.
     reserve_per_attempt = (32000 * 20 + 2048 * 40) / 1e6
-    if len(tasks) != 51 or math.ceil(reserve_per_attempt * 51 + .03) > 50:
+    expected, previous = (44, .665248) if args.zones else (51, .03)
+    if len(tasks) != expected or math.ceil(reserve_per_attempt * expected + previous) > 50:
         raise ValueError("authorized budget or request count exceeded")
     if not args.live:
-        print("Validated 44 localization requests and 7 candidate reviews.")
+        print(f"Validated {expected} frozen requests.")
         return
     args.output.mkdir(parents=True, exist_ok=False)
     client = openai.OpenAI(api_key=args.key_file.read_text().strip(), base_url=ENDPOINT, max_retries=0, timeout=90)
@@ -140,5 +152,6 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     for key in ("plan","images","presentations","output","key-file"):
         cli.add_argument("--"+key, type=Path, required=True)
+    cli.add_argument("--zones", action="store_true", help="C1 zone-context localization comparison")
     cli.add_argument("--live", action="store_true")
     run(cli.parse_args())
