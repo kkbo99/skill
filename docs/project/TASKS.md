@@ -4,6 +4,7 @@
 
 | id | scope | status | depends | modules | criteria | evidence | commit | blocker | approval |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| POSE-SPEC-02 | 刚体几何与位姿证据基础设施（限定范围） | Accepted | — | POSE | 冻结矩阵、物理角点及证据门控、只读语义联调 | [验收证据](../evidence/review/pose46-acceptance.md) | 8dabcff53406b8c73d2a46ad7124640241183ad3 | — | [用户确认](../evidence/review/pose46-acceptance.md) |
 | V04-A | 五类名义物体的 O6 几何候选与腕台抓取 | Accepted | — | GRASP, WRIST | 五类经相同管线通过分离、接近、闭合、抬升和保持，含开手和障碍负例 | [公开验收摘要](../evidence/review/robot-v04.md) | 299fb5681f5cfc1e5593fde99f0d8878e81ce1ad | — | [B0 报告所载阶段 A 验收](../V0.4_B0.md) |
 | V04-B0 | 冻结矩阵对比竖直与多方向候选并审计 A | Awaiting Acceptance | V04-A | GRASP, WRIST | 固定预算记录两组 14 场景、持续倾斜对照、失败和重积分 | [公开验收摘要](../evidence/review/robot-v04.md) | 299fb5681f5cfc1e5593fde99f0d8878e81ce1ad | — | — |
 | V04-B1 | 七轴和 O6 在名义方块布局通过联合抓取 | Awaiting Acceptance | V04-A, V04-B0 | ARM, ARM-SIM | 两初态抓取、开手和障碍负例、可复算轨迹。分别记取镊失败 | [公开验收摘要](../evidence/review/robot-v04.md) | 299fb5681f5cfc1e5593fde99f0d8878e81ce1ad | — | — |

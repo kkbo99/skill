@@ -16,3 +16,5 @@
 | 研发与验收 | [状态](STATUS.md) · [交接](HANDOFF.md) · [工程工作台 #3](https://github.com/kkbo99/skill/issues/3) |
 
 原始采集与动力学轨迹留在本地。公开报告记录结果、约束、失败和负对照，保留重新生成数据的实验入口。
+
+[POSE-SPEC-02 有限阶段验收](../evidence/review/pose46-acceptance.md) · [矩阵结果](../evidence/review/pose46-matrix.md) · [统一仿真语义联调](../evidence/review/pose46-semantic-integration.md)

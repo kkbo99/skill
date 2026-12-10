@@ -11,3 +11,7 @@
 - `f4e957c`，[B1](../V0.4_B1.md) 七轴名义方块和负例。验收状态见 [TASKS](TASKS.md)。
 
 - `7fca148`，[真实资产增量](../V0.4_Real_Assets.md) 登记、按需下载、场景装配与远端动力学验收。
+
+## POSE-SPEC-02
+
+公开刚体几何候选、局部位姿证据验证、完整 Mask 边界观测和严格矩阵复算。已确认的限定范围见 [#46](https://github.com/kkbo99/skill/issues/46)。

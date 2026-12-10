@@ -1,6 +1,6 @@
 # 现有架构
 
-本页以 `dea6f2fb8dab5b753b541e9e198226ada744d7c6` 的提交树为准。B1 的原始实验基线为 `f4e957c`，随后提交的真实资产增量见 [真实资产报告](../V0.4_Real_Assets.md)。[模块注册表](module-registry.md) 记录实现和验收级别，[目标架构](target.md) 保留演进边界。
+本页以 `8dabcff53406b8c73d2a46ad7124640241183ad3` 的提交树为准。B1 的原始实验基线为 `f4e957c`，随后提交的真实资产增量见 [真实资产报告](../V0.4_Real_Assets.md)。[模块注册表](module-registry.md) 记录实现和验收级别，[目标架构](target.md) 保留演进边界。
 
 更新当前架构时，在受影响的图、模块或说明旁链接对应 Issue 和验证证据。[GitHub Issues](https://github.com/kkbo99/skill/issues) 记录变更和验收流程，图表与证据保留对应源码版本。 [协作流程 #1](https://github.com/kkbo99/skill/issues/1)
 
@@ -8,7 +8,7 @@ ARCH-01 在 B1 仿真链上绑定任务、Oracle 物体、场景和关节初态�
 
 ## 功能架构
 
-Source commit: `dea6f2fb8dab5b753b541e9e198226ada744d7c6`
+Source commit: `8dabcff53406b8c73d2a46ad7124640241183ad3`
 
 ```mermaid
 flowchart LR
@@ -41,7 +41,7 @@ flowchart LR
 
 ## 数据流和运行时绑定
 
-Source commit: `dea6f2fb8dab5b753b541e9e198226ada744d7c6`
+Source commit: `8dabcff53406b8c73d2a46ad7124640241183ad3`
 
 ```mermaid
 flowchart TD
@@ -82,3 +82,5 @@ L3 动态占据旁表绑定实际 RGB-D 射线、场景实例和执行事件。�
 [打开完整 SVG](dependency-graph.svg)。基于提交树的 Python AST 提取 `dexdemo/` 和 `planning_service/` 内部显式 import，包括相对导入、函数内导入和条件导入。边指向被导入模块，外部依赖、隐式包初始化、动态加载、ROS2、HTTP 与 IPC 不在图中。实际调用看 [时序图](sequence-diagrams.md)。
 
 ![Python 模块静态 import 关系](dependency-graph.svg)
+
+任务区域位姿从当前 SceneGeometry、ReconstructionSession、占据证据和标定发布生成 PoseEvidence。消费时重新核验版本，并按所需可观测量评估是否需重观测。Control 持有运动授权。[实施范围与接口](../POSE-SPEC-02.md)

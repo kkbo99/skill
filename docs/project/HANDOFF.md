@@ -29,3 +29,7 @@ CPU 场景几何增量完成双视角关联、任务体素、ObjectState 边界�
 #36 二轮复审整改覆盖逐视角输入证据和会话失效隔离。冻结策略与负例保留。严格恢复的跨环境边界和复现见 [3D-SPEC-02 整改](../3D-SPEC-02-Remediation.md)。
 
 3D-SPEC-01 至 04 的基础设施阶段已验收。研究基线为 `68c76d1`。追加的动态占据地图、主动观察和审查负例见 [3D-SPEC 验收与边界](../3D-SPEC-Acceptance.md)。下一阶段在 [#19](https://github.com/kkbo99/skill/issues/19) 联调真实语义、标定和三维感知。
+
+## POSE-SPEC-02
+
+研究基线 `7524a04` 的刚体几何算法和位姿证据基础设施获限定验收。八组历史和整改矩阵、公开分支复算边界及对接事项见 [签收记录](../evidence/review/pose46-acceptance.md)。OBJ/AFF、Worker A 与 Worker C 联调在 [#47](https://github.com/kkbo99/skill/issues/47) 跟踪。
