@@ -305,7 +305,7 @@ def score_views(snapshot, region, candidates, *, now_ns, observed_ids=(), origin
 
 def assess(session, atlas, occupancy_version, region, candidates, *, now_ns, observed_ids=(),
            sigma_m=None, graph=None, config=ActiveConfig(), strategy="uncertainty",
-           uncertainty_source="unspecified"):
+           uncertainty_source="unspecified", pose_unobservable=False):
     """Evaluate three independent gates. Live uncertainty comes only from scene-owned evidence.
 
     The caller uncertainty label is retained for API compatibility and has no authority.
@@ -386,6 +386,8 @@ def assess(session, atlas, occupancy_version, region, candidates, *, now_ns, obs
         "critical_region_unobserved": roi_coverage < config.min_roi_coverage,
         "critical_space_conflict": critical_conflict,
     }
+    if pose_unobservable:
+        measurement["pose_unobservable"] = True
     measurement_ok = not any(measurement.values())
     reasons = tuple(key for key, failed in {
         **measurement, "functional_surface_unconfirmed": not surface_ok, **clearance}.items() if failed)
