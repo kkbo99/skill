@@ -31,6 +31,8 @@ def read_masks(path, observation, source, *, frame=None, calibration=None):
             evidence = load_semantic_observation(path)
         except ValueError as error:
             raise ValueError("semantic source requires predictor-ingress evidence") from error
+        if evidence.provenance.config.get("schema") == "sem45-astra-box-1":
+            raise ValueError("Astra capture requires operator-approved semantic replay")
         return evidence.to_instance_masks(frame if frame is not None else load_observation(observation), calibration)
     digest = sha256(observation.read_bytes()).hexdigest()
     with np.load(path, allow_pickle=False) as record:

@@ -1,5 +1,9 @@
 # ChatGPT / Codex 交接
 
+## SEM-SPEC-04 离线联调交接
+
+#45 已生成 22 条正式契约制品，在测试凭据下形成双视角盘子点云。占据冲突阻止规划导出，外部限定用途批准待交接。[复现命令和已知限制](../SEM-SPEC-04-Integration.md) · [Issue #45](https://github.com/kkbo99/skill/issues/45)
+
 ## SEM-SPEC-06 实例关联交接
 
 原分区 Astra Box + SAM 3.1 经确定性实例关联，在旧 C1 保留 24 个正确 Mask、剔除 9 个额外候选。通用对照为 22/3/2，独立布局仍待验证。本轮实验、复算命令与失败边界见[实例回放报告](../SEM-SPEC-06-Instances.md)。状态以 [#53](https://github.com/kkbo99/skill/issues/53) 为准。

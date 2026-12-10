@@ -96,6 +96,8 @@ def load_trusted_semantic_run(predictions, manifest_path, frozen_policy_path, re
     if receipt_path.resolve().is_relative_to(predictions.resolve()):
         raise ValueError("semantic trust receipt must come from outside the prediction directory")
     receipt = _json_object(receipt_path.read_bytes(), "trust receipt")
+    if receipt.get("schema") == "sem45-offline-operator-1":
+        return _load_astra_capture(predictions, manifest_path, frozen_policy_path, receipt)
     if (set(receipt) != {"schema", "report_sha256", "frozen_policy_sha256", "device"}
             or receipt["schema"] != RECEIPT_SCHEMA
             or not all(_digest(receipt[name]) for name in ("report_sha256", "frozen_policy_sha256"))
@@ -161,3 +163,47 @@ def _index_images(cases, report_images):
     if images.keys() != expected.keys():
         raise ValueError("semantic replay observation index mismatch")
     return images
+
+def _load_astra_capture(predictions, manifest_path, policy_path, receipt):
+    """The operator-controlled receipt pins this exact offline release and its two views."""
+    from scripts.perception.sem42_predict import CHECKPOINT_SHA256, META_REVISION
+    from scripts.perception.sem45_publish import CONTEXT, POLICY, SAM_REPORT, SCOPE
+    from scripts.perception.sem53_astra import MODEL, PLAN_HASH
+
+    if (set(receipt) != {"schema", "scope", "report_sha256", "approval_reference"}
+            or receipt["scope"] != SCOPE or not _digest(receipt["report_sha256"])
+            or not isinstance(receipt["approval_reference"], str) or not receipt["approval_reference"].strip()):
+        raise ValueError("invalid operator approval")
+    def checked(path, expected):
+        data = Path(path).read_bytes()
+        if sha256(data).hexdigest() != expected:
+            raise ValueError("approved semantic evidence mismatch")
+        return _json_object(data, "Astra replay")
+
+    report = checked(predictions / "report.json", receipt["report_sha256"])
+    if report["schema"] != "sem45-candidate-1" or report["scope"] != SCOPE:
+        raise ValueError("outside approved offline scope")
+    manifest = checked(manifest_path, report["manifest_sha256"])
+    recipe = checked(policy_path, report["recipe_sha256"])
+    expected = dict(schema="sem45-astra-box-1", scope=SCOPE, astra_model=MODEL, cloud_weights=None,
+                    association_policy_sha256=POLICY, capture_index_sha256=CONTEXT, sam_report_sha256=SAM_REPORT,
+                    plan_sha256=PLAN_HASH, revision=META_REVISION, checkpoint_sha256=CHECKPOINT_SHA256)
+    if manifest["schema"] != "sem45-index-1" or any(recipe.get(k) != v for k,v in expected.items()):
+        raise ValueError("unrecognized Astra replay profile")
+    images = {}
+    for row in manifest["rows"]:
+        if row["case"] not in ("r0161", "r0172"):
+            continue
+        query = SemanticQuery(**row["query"])
+        key = (row["scene"], row["image"])
+        expected_view = "00-fixed" if row["case"] == "r0161" else "00-wrist"
+        if (key != ("worker_c_c1", expected_view) or key in images
+                or query != SemanticQuery("object", "plate", "plate")):
+            raise ValueError("outside approved object and capture")
+        checked(predictions / (row["case"] + ".json"), row["lineage_sha256"])
+        images[key] = AuthorizedSemanticImage(row["case"], row["semantic_sha256"], row["semantic_digest"],
+                                              row["observation_digest"], (query,))
+    if len(images) != 2:
+        raise ValueError("incomplete approved capture pair")
+    provenance = ModelProvenance("Astra locator / Meta SAM 3.1 Multiplex", META_REVISION, CHECKPOINT_SHA256, recipe)
+    return TrustedSemanticRun(provenance, MappingProxyType(images))
