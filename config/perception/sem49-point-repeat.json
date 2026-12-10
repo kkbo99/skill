@@ -1,0 +1,22 @@
+{
+  "schema": "sem49-molmo-point-repeat-diagnostic-1",
+  "requests_sha256": "15a716b77730823fef560583e726787e16aaf829f162643e14ffa5e223407038",
+  "batch_sha256": "289c4826fef428acb292cbba162785a8e34b1bb7c9a383a0a48c3373659a432d",
+  "smoke_ids": [
+    "r0000",
+    "r0001",
+    "r0006"
+  ],
+  "molmo_manifest_sha256": "1c95207fe11f923118413034f64c7fffa426a71bdea69f706b2f03bfed847b2d",
+  "molmo_candidates_sha256": "852e54efbfcd0a09b8cc4a718a365789ecdccf71d54f1ecb59f7c2550cde391c",
+  "molmo_raw_sha256": "640018f28fd85ad3859068c6b87e7aa4fc738e0661a21c09126147da25db14f5",
+  "v4_rows_sha256": "af9401fda97339299e62dab4bf13e10f01ea928e8c22bfa2c4ff501759b5930f",
+  "tracking_source_sha256": "65e1cea27ee243dad228fb05967a8be92c90ef304665ada76930b899aa034d24",
+  "session": "fresh official tracker state per point, one RGB frame, one local obj_id=1, one positive point, original pixels normalized by width and height",
+  "select": "only requested local object, nonempty mask containing the originating point (floor pixel); no confidence ranking",
+  "merge": "all frozen V4 selected masks first, then valid point masks in native generation order; duplicate at IoU >= 0.8 adds its provenance to first retained match",
+  "part_parent": "unverified",
+  "default": false,
+  "same_point_second_click": true,
+  "intervention": "In the same isolated session issue an identical second official click with clear_old_points=True. Both native returns preserved. Preregistered after smoke identified upstream missing-frame cache on first click; diagnostic only."
+}
