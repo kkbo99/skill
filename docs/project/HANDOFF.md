@@ -1,5 +1,9 @@
 # ChatGPT / Codex 交接
 
+## SEM-SPEC-06 实例关联交接
+
+原分区 Astra Box + SAM 3.1 经确定性实例关联，在旧 C1 保留 24 个正确 Mask、剔除 9 个额外候选。通用对照为 22/3/2，独立布局仍待验证。本轮实验、复算命令与失败边界见[实例回放报告](../SEM-SPEC-06-Instances.md)。状态以 [#53](https://github.com/kkbo99/skill/issues/53) 为准。
+
 ## SEM-SPEC-06 首批 C1 交接
 
 Astra 的直接点、框定位和七个同候选复核已完成。Astra 框送入官方 SAM 3.1 后，24 个目标出现次数全部匹配，另有 9 个误检。精确率 72.7%，当前保留研究用途。公开实现继承 PR #52，受控包及费用凭据由 Worker B 保管，验收状态以 Issue 为准。[模块报告](../SEM-SPEC-06.md) · [Issue #53](https://github.com/kkbo99/skill/issues/53)

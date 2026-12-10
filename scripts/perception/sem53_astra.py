@@ -72,20 +72,28 @@ def image_block(path, digest, size):
     return dict(type="input_image", detail="high", image_url="data:image/png;base64," + base64.b64encode(data).decode())
 
 
-ZONE_CONTEXT = (
-    "This is a post-meal cleanup competition table. From the robot side facing the table, "
-    "the rear left is the tableware storage zone, the rear right is the waste disposal zone, "
-    "the front left is the crumb zone, and the front right has areas for the cleaning cloth and its rack. "
-    "Directions refer to the table frame. Combine visible structure with zone context. Objects can move. "
-    "When appearance conflicts with the zone or the view does not establish the zone, preserve uncertainty. "
-)
+CONTEXT_PATH = Path(__file__).resolve().parents[2] / "config/perception/sem53-environment-c1-v1.json"
+# Preserve the exact prefix (including the separator) for the historical --zones arm.
+ZONE_CONTEXT = json.loads(CONTEXT_PATH.read_bytes())["table_zones"] + " "
+REVIEW_PROMPT = 'The first image shows the whole scene. The second is a candidate crop from it. Does the central subject in the second image visibly match this target: {query}? Distinguish functional parts from the whole object. Answer unknown for insufficient visual evidence. Output only a JSON object with keys "decision" ("yes", "no", or "unknown") and "observed" (brief visual evidence).'
 
 
-def jobs(plan, images, presentations, *, zones=False):
-    from scripts.perception.sem44_qwen import PROMPTS
+def context_prefix(config, query, view):
+    if view.get("layout") != config["layout"] or query not in config["task_queries"]:
+        return ""
+    camera = config["views"].get(view.get("camera"))
+    if camera is None:
+        return ""
+    zone = config["table_zones"] + " " if camera["use_table_zones"] else ""
+    return zone + camera["guidance"] + " "
+
+
+def jobs(plan, images, presentations, *, zones=False, context_mode=None, views=None, config=None):
+    if context_mode not in (None, "general", "competition") or (zones and context_mode):
+        raise ValueError("unexpected or conflicting context mode")
+    if context_mode == "competition" and config is None:
+        config = json.loads(CONTEXT_PATH.read_bytes())
     index = json.loads(verify(plan.read_bytes(), PLAN_HASH))
-    reviews = verify((presentations / "requests.jsonl").read_bytes(), REVIEW_HASH)
-    review = {r["id"]: r for r in map(json.loads, reviews.splitlines())}
     for arm in ("point", "box"):
         for row in index["queries"]:
             dims = row["width"], row["height"]
@@ -97,27 +105,52 @@ def jobs(plan, images, presentations, *, zones=False):
                       f"For each candidate give {form} in original pixels, a unique local ID, brief visible "
                       "evidence, and any ambiguity about the parent or part. Use absent if visibly absent, "
                       "unknown if evidence is insufficient. For both return an empty list.")
-            yield arm, row, [block], (ZONE_CONTEXT + prompt if zones else prompt)
-    if zones:
+            prefix = ZONE_CONTEXT if zones else ""
+            if context_mode == "competition":
+                view = (views or {}).get(row["image_sha256"], {})
+                prefix = context_prefix(config, row["query"], view)
+            yield arm, row, [block], prefix + prompt
+    if zones or context_mode:
         return
+    if presentations is None:
+        raise ValueError("historical review requires --presentations")
+    reviews = verify((presentations / "requests.jsonl").read_bytes(), REVIEW_HASH)
+    review = {r["id"]: r for r in map(json.loads, reviews.splitlines())}
     for key in index["review_ids"]:
         row = review[key]
         blocks = [image_block(presentations / view["file"], view["sha256"], view["size"]) for view in row["views"]]
-        yield "review", row, blocks, PROMPTS["review"].format(query=row["query"])
+        yield "review", row, blocks, REVIEW_PROMPT.format(query=row["query"])
 
 
 def run(args):
-    import openai
-    tasks = list(jobs(args.plan, args.images, args.presentations, zones=args.zones))
+    context = {}
+    config = views = None
+    if args.context_mode == "competition":
+        raw = (args.environment_context or CONTEXT_PATH).read_bytes()
+        config = json.loads(raw)
+        context = dict(environment_version=config["version"], environment_sha256=sha256(raw).hexdigest())
+        if args.views:
+            raw = args.views.read_bytes()
+            views = json.loads(raw)
+            context["views_sha256"] = sha256(raw).hexdigest()
+    elif args.views or args.environment_context:
+        raise ValueError("--views and --environment-context require competition mode")
+    tasks = list(jobs(args.plan, args.images, args.presentations, zones=args.zones,
+                      context_mode=args.context_mode, views=views, config=config))
     # Fixed short prompt + schema, at most two PNGs <=800x500 each at high detail.
     # Reserve 32k input tokens charging even cache writes at $20/M, 2048 output at $40/M.
     reserve_per_attempt = (32000 * 20 + 2048 * 40) / 1e6
     expected, previous = (44, .665248) if args.zones else (51, .03)
+    if args.context_mode:
+        expected, previous = 44, 1.179608
     if len(tasks) != expected or math.ceil(reserve_per_attempt * expected + previous) > 50:
         raise ValueError("authorized budget or request count exceeded")
     if not args.live:
         print(f"Validated {expected} frozen requests.")
         return
+    if args.key_file is None or args.output is None:
+        raise ValueError("live requests require --key-file and --output")
+    import openai
     args.output.mkdir(parents=True, exist_ok=False)
     client = openai.OpenAI(api_key=args.key_file.read_text().strip(), base_url=ENDPOINT, max_retries=0, timeout=90)
     def call(task):
@@ -128,6 +161,13 @@ def run(args):
                       status="invalid", prompt=prompt, detail="high", reasoning="medium", endpoint=ENDPOINT,
                       max_output_tokens=2048, sdk=openai.__version__, image_inputs=[
                           sha256(base64.b64decode(b["image_url"].split(",")[1])).hexdigest() for b in blocks])
+        if args.context_mode:
+            result.update(context_mode=args.context_mode, **context)
+            if args.context_mode == "competition":
+                view = (views or {}).get(row["image_sha256"], {})
+                result["environment_applied"] = bool(context_prefix(config, row["query"], view))
+                result["camera"] = view.get("camera")
+                result["layout"] = view.get("layout")
         try:
             r = client.responses.create(model=MODEL, store=False, service_tier="default", reasoning={"effort":"medium"},
                 max_output_tokens=2048, input=[dict(role="user", content=blocks+[dict(type="input_text",text=prompt)])],
@@ -150,8 +190,13 @@ def run(args):
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
-    for key in ("plan","images","presentations","output","key-file"):
+    for key in ("plan","images"):
         cli.add_argument("--"+key, type=Path, required=True)
-    cli.add_argument("--zones", action="store_true", help="C1 zone-context localization comparison")
+    for key in ("presentations", "output", "key-file", "views", "environment-context"):
+        cli.add_argument("--" + key, type=Path)
+    mode = cli.add_mutually_exclusive_group()
+    mode.add_argument("--context-mode", choices=("general", "competition"),
+                      help="run the point and box locators without historical review inputs")
+    mode.add_argument("--zones", action="store_true", help="C1 zone-context localization comparison")
     cli.add_argument("--live", action="store_true")
     run(cli.parse_args())
