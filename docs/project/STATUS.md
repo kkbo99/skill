@@ -27,3 +27,5 @@
 3D-SPEC-01 至 04 已通过基础设施阶段验收，范围包括米制几何、多视角增量重建、动态占据、测量不确定性与主动重观测。任务加权和不确定性策略的保守退出保留在后续算法研究。真实语义和硬件标定仍在 PER-01 范围内。[验收证据与边界](../3D-SPEC-Acceptance.md)
 
 [#46](https://github.com/kkbo99/skill/issues/46) 已获刚体几何及位姿证据基础设施限定验收，适用对象、Unknown 及后续任务见 [独立验收](../evidence/review/pose46-acceptance.md)。
+
+OBJ-SPEC-01 已在模拟 RGB-D 和真实 SAM 输出上复核研究旁表。勺面支撑仍有 1 个像素错误，正式表面请求拒绝；柔性边只有可见轮廓证据。见 [逐批结果](../evidence/review/obj50.md)。

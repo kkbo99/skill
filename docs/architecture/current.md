@@ -8,7 +8,7 @@ ARCH-01 在 B1 仿真链上绑定任务、Oracle 物体、场景和关节初态�
 
 ## 功能架构
 
-Source commit: `8dabcff53406b8c73d2a46ad7124640241183ad3`
+Source commit: `6df93032de51f42fa5419910529cbff2d9524cef`
 
 ```mermaid
 flowchart LR
@@ -41,7 +41,7 @@ flowchart LR
 
 ## 数据流和运行时绑定
 
-Source commit: `8dabcff53406b8c73d2a46ad7124640241183ad3`
+Source commit: `6df93032de51f42fa5419910529cbff2d9524cef`
 
 ```mermaid
 flowchart TD
@@ -84,3 +84,5 @@ L3 动态占据旁表绑定实际 RGB-D 射线、场景实例和执行事件。�
 ![Python 模块静态 import 关系](dependency-graph.svg)
 
 任务区域位姿从当前 SceneGeometry、ReconstructionSession、占据证据和标定发布生成 PoseEvidence。消费时重新核验版本，并按所需可观测量评估是否需重观测。Control 持有运动授权。[实施范围与接口](../POSE-SPEC-02.md)
+
+OBJ 的观察旁表读取 SceneGeometry 与 ReconstructionSession，校验实时语义和标定来源。面向 L4 的正式表面资格仍为空，读取研究量需显式选择诊断模式。[协议与版本](adr/10-observed-object-model.md) · [#50](https://github.com/kkbo99/skill/issues/50)
