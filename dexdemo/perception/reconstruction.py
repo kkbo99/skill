@@ -85,6 +85,7 @@ class _AdmittedSceneView:
     frame: RGBDFrame
     calibration: str
     record_digest: str
+    instance_mask: np.ndarray
 
 
 class ReconstructionSession:
@@ -113,6 +114,7 @@ class ReconstructionSession:
         self._latest_rejection = None
         self._scene_owner = None
         self._instance_revision = None
+        self._pose_publications: dict[str, str] = {}
         self._admitted_views: list[_AdmittedSceneView] = []
         self._points = EMPTY
         self.volume = None
@@ -264,7 +266,7 @@ class ReconstructionSession:
             return self._reject("scene_mask_mismatch")
         evidence = dict(instance_revision=node.state.revision, **asdict(view))
         return self._ingest(frame, region, observation_id, stationary=stationary, calibration=calibration,
-                            now_ns=now_ns, scene_binding=(graph, node, view, evidence))
+                            now_ns=now_ns, scene_binding=(graph, node, view, evidence, region))
 
     def ingest(self, frame, mask, observation_id, *, stationary, calibration=None, now_ns=None):
         self.current_reason
@@ -352,13 +354,15 @@ class ReconstructionSession:
                                  visible_geometry=geometry_version(surface, EMPTY),
                                  intrinsics=intrinsics, pose=digest(frame.T_base_optical), depth_range_m=asdict(bounds)))
         if scene_binding is not None:
-            graph, node, view, evidence = scene_binding
+            graph, node, view, evidence, instance_mask = scene_binding
             self._scene_owner = graph._owner
             self._instance_revision = evidence["instance_revision"]
             self.records[-1]["scene_view"] = evidence
             if self._scene_owner._active_evidence is not None:
+                instance_mask.flags.writeable = False
                 self._admitted_views.append(
-                    _AdmittedSceneView(graph, node, view, frame, self.calibration, digest(self.records[-1])))
+                    _AdmittedSceneView(graph, node, view, frame, self.calibration, digest(self.records[-1]),
+                                       instance_mask))
         self._latest_rejection = None
         return Update(None, self.evidence_version())
 

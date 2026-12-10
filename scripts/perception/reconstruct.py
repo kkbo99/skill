@@ -32,7 +32,7 @@ def write_result(output, frame, surface, elapsed_ms, observation_sha256):
                         observation_sha256=observation_sha256)
 
 
-def observation_pairs(observations, max_skew_ns=20_000_000):
+def observation_pairs(observations, max_skew_ns=20_000_000, *, expected_images=None):
     paths = sorted(observations.glob("*/*.npz"))
     if not paths:
         raise ValueError("no observation files selected")
@@ -43,7 +43,10 @@ def observation_pairs(observations, max_skew_ns=20_000_000):
             raise ValueError("capture filenames must identify the pair and camera role")
         groups.setdefault((path.parent, prefix), {})[role] = path
     matrix_path = observations.parent / "matrix.json"
-    if matrix_path.is_file():
+    if expected_images is not None:
+        if {(path.parent.name, path.stem) for path in paths} != expected_images:
+            raise ValueError("observations do not match the frozen image index")
+    elif matrix_path.is_file():
         matrix = json.loads(matrix_path.read_text())
         expected = {(observations / case["id"], f"{index:02d}")
                     for case in matrix["cases"] for index in range(matrix["pairs"])}

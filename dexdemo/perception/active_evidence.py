@@ -8,7 +8,7 @@ import numpy as np
 from dexdemo.core.task_spec import AffordanceRegion
 
 from .reconstruction import EMPTY, digest
-from .rgbd import observation_digest
+from .rgbd import array_digest, observation_digest
 from .scene_geometry import geometry_version
 from .uncertainty import NoiseModel, propagate
 
@@ -93,6 +93,7 @@ def _observations(graph, session):
                 or admission.calibration != session.calibration
                 or digest(record) != admission.record_digest
                 or record["scene_view"] != dict(instance_revision=node.state.revision, **asdict(view))
+                or view.mask_digest != array_digest(admission.instance_mask)
                 or view.observation_digest != observation_digest(frame)
                 or geometry_version(surface, EMPTY) != record["visible_geometry"]):
             raise ValueError("scene_observation_mismatch")

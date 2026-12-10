@@ -1,0 +1,25 @@
+{
+  "schema_version": "sem42-static-capture-1",
+  "resolution": [320, 240],
+  "fovy_deg": 55,
+  "camera_aim_m": [0, 0, 0.055],
+  "timestamps_ns": [0, 100000000],
+  "cases": [
+    {
+      "id": "sem42_stapler_layout",
+      "fixed_view": [-90, 0.50, 0.49],
+      "wrist_views": [[-43, 0.43, 0.37], [-128, 0.47, 0.32]],
+      "cloth": {"xy_m": [-0.106, -0.067], "yaw_rad": 0.40, "size_m": [0.178, 0.118], "fold_m": 0.018, "rgba": [0.60, 0.20, 0.20, 1]},
+      "bin": {"xy_m": [0.100, 0.080], "yaw_rad": 0.12, "lid_rad": -0.60, "rgba": [0.20, 0.49, 0.51, 1]},
+      "novel": {"name": "stapler", "xy_m": [0.101, -0.109], "yaw_rad": -0.49}
+    },
+    {
+      "id": "sem42_sponge_layout",
+      "fixed_view": [-110, 0.49, 0.43],
+      "wrist_views": [[-64, 0.45, 0.32], [-155, 0.46, 0.38]],
+      "cloth": {"xy_m": [0.132, 0.073], "yaw_rad": -0.85, "size_m": [0.162, 0.131], "fold_m": 0.029, "rgba": [0.24, 0.44, 0.67, 1]},
+      "bin": {"xy_m": [-0.101, 0.086], "yaw_rad": -0.59, "lid_rad": -0.23, "rgba": [0.63, 0.44, 0.23, 1]},
+      "novel": {"name": "sponge", "xy_m": [-0.032, -0.118], "yaw_rad": 0.74}
+    }
+  ]
+}

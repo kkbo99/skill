@@ -1,0 +1,17 @@
+{
+  "version": "pose46-fixture-1",
+  "layout_seeds": {"development": 24601, "holdout": 83147},
+  "resolution": [512, 384],
+  "low_resolution": [160, 120],
+  "views": [[-82, 0.38, 0.52], [54, 0.35, 0.48]],
+  "holdout_views": [[-115, 0.41, 0.47], [39, 0.37, 0.55]],
+  "fovy_deg": 47,
+  "tolerance_m": 0.003,
+  "max_origin_error_m": 0.012,
+  "max_direction_error_deg": 15,
+  "max_radius_error_m": 0.006,
+  "max_visible_plane_span_error_m": 0.012,
+  "noise_sigma_m": 0.003,
+  "depth_dropout_fraction": 0.97,
+  "seed": 29614
+}
