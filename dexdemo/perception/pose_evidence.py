@@ -7,17 +7,19 @@ import numpy as np
 from .active_evidence import verify_semantic_evidence
 from .active_perception import ActiveConfig, assess
 from .reconstruction import digest
-from .scene_geometry import planning_states
+from .scene_geometry import observed_states
 
 
 def _binding(graph, session, atlas, version, region, now_ns):
-    states = planning_states(graph, occupancy=atlas, occupancy_version=version, now_ns=now_ns)
+    states = observed_states(graph, occupancy=atlas, occupancy_version=version, now_ns=now_ns)
     snapshot = atlas.verify(version, now_ns=now_ns)
     if snapshot.calibration != session.calibration:
         raise ValueError("scene_or_calibration_changed")
     state = next((s for s in states if s.instance == session.instance), None)
     if state is None:
         raise ValueError("instance_evidence_unavailable")
+    if state.kind == "unknown":
+        raise ValueError("unknown_motion_surface_unqualified")
     node = next(n for n in graph.nodes if n.state.instance == session.instance)
     if node.fusion_rejection:
         raise ValueError(node.fusion_rejection)
@@ -29,7 +31,8 @@ def _binding(graph, session, atlas, version, region, now_ns):
     semantic = verify_semantic_evidence(graph, session, region)
     if atlas.current is not snapshot or not graph.is_current:
         raise ValueError("pose_evidence_superseded")
-    return dict(instance=state.instance, revision=state.revision, geometry_version=state.geometry_version,
+    frame = {} if semantic.affordance_frame is None else {"affordance_frame": semantic.affordance_frame}
+    return dict(**frame, instance=state.instance, revision=state.revision, geometry_version=state.geometry_version,
                 reconstruction_version=session.evidence_version(), semantic_version=semantic.version,
                 occupancy_version=version, calibration=session.calibration, base=graph.base,
                 clock=graph.clock, scene_version=graph.scene_version, stamp_ns=graph.stamp_ns,
@@ -50,7 +53,8 @@ class PoseEvidence:
         if session._pose_publications.get(record["primitive"]) != self.version:
             raise ValueError("pose_evidence_unpublished")
         binding = _binding(graph, session, atlas, record["occupancy_version"], region, now_ns)
-        if any(record[key] != json.loads(json.dumps(value)) for key, value in binding.items()):
+        if (session._pose_publications.get(record["primitive"]) != self.version
+                or any(record.get(key) != json.loads(json.dumps(value)) for key, value in binding.items())):
             raise ValueError("pose_evidence_superseded")
         return record
 

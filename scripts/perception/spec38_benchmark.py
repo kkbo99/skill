@@ -70,7 +70,7 @@ def fixture_view(observation_path, fixture_path):
     detections = [InstanceMask(str(labels[row]), tokens[row], masks[row] & ~excluded)
                   for row in sorted(range(len(tokens)), key=tokens.__getitem__)
                   if np.count_nonzero(masks[row] & ~excluded) >= 8]
-    classes = {str(label): str(kind) if kind != "unknown" else "rigid" for label, kind in zip(labels, kinds)}
+    classes = {str(label): str(kind) for label, kind in zip(labels, kinds)}
     return ScanView(frame, excluded), detections, tokens, classes, digest, file_digest(fixture_path)
 
 
