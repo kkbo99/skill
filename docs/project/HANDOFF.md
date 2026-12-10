@@ -1,5 +1,9 @@
 # ChatGPT / Codex 交接
 
+## SEM-SPEC-04 G2-R1 交接
+
+冻结 C1 在 30/20 mm 两组测试凭据回放中导出同一只读盘子候选。原始占据冲突保留；表面覆盖与边界损失已独立量化。G1 外部批准、G3 在线时效待交接。[复算报告](../SEM-SPEC-04-G2-R1.md) · [#45](https://github.com/kkbo99/skill/issues/45)
+
 ## SEM-SPEC-04 离线联调交接
 
 #45 已生成 22 条正式契约制品，在测试凭据下形成双视角盘子点云。占据冲突阻止规划导出，外部限定用途批准待交接。[复现命令和已知限制](../SEM-SPEC-04-Integration.md) · [Issue #45](https://github.com/kkbo99/skill/issues/45)
