@@ -11,7 +11,7 @@ import mujoco as mj
 import numpy as np
 
 from .arm_grasp import edge_free, find_path, time_path
-from .arm_ik import ArmIK
+from .arm_ik import ArmIK, inset
 from .wa37_assets import dish_asset
 from .wa37_grasp import checked_entry, index_data, wrist_inputs
 from .wa37_landing import allowed_angles, receiver_goals
@@ -158,6 +158,7 @@ class CompetitionRig:
                 self.last_collision = [
                     self.model.geom(g).name if g >= 0 else "flex" for g in (a, b)
                 ]
+                self.hand_collision = bool(self.hand_geoms.intersection((a, b)))
                 return True
         return False
 
@@ -234,7 +235,7 @@ def plan_grasp(
     world[:3, :3] = rig.data.xmat[rig.tool].reshape(3, 3)
     world[:3, 3] = rig.data.xpos[rig.tool]
     palm = world @ np.asarray(entry["T_object_palm"])
-    ik = ArmIK(m, rig.limits, rig.palm, qpos=rig.arm_q, dofs=rig.arm_dofs, state=rig.data.qpos)
+    ik = ArmIK(m, inset(rig.limits), rig.palm, qpos=rig.arm_q, dofs=rig.arm_dofs, state=rig.data.qpos)
     rng = np.random.default_rng(0)
     axis = world[:3, :3] @ np.asarray(entry["retreat_object"])
 
@@ -312,7 +313,8 @@ def plan_grasp(
                 raise ValueError("ReceiverIKUnreachable")
             plan = dict(
                 approach_outward=axis,
-                transit=time_path(transit, rig.velocity, minimum_total=1.0),
+                # A slower pace also lets the lagging servo reach the pregrasp before it is judged.
+                transit=time_path(transit, rig.velocity / min(pace, 2.0), minimum_total=1.0),
                 approach=time_path(approach, rig.velocity, minimum_total=0.95 * pace),
                 lift=time_path(lift, rig.velocity, minimum_total=0.88 * pace),
                 opening=opening,

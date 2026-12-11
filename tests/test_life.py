@@ -227,3 +227,33 @@ def test_preshape_keeps_the_validated_grip():
     assert started.positions[-1] == closure.positions[-1] and started.channels == closure.channels
     assert 0 < started.positions[0][0] < 1
     assert LifeC1.preshape(scene, "plate_1", closure) is closure
+
+
+CARRY = """<mujoco><compiler angle="radian"/><option timestep=".001"/><worldbody>
+    <geom name="post" type="box" pos=".6 .6 1" size=".02 .02 .3"/>
+    <body name="wy_torso" pos=".6 -.3 1.05"><geom name="plate" type="box" size=".1 .04 .04"/></body>
+    <body name="left_sdk_base" pos=".5 -.3 1.05"/><body name="right_sdk_base" pos=".7 -.3 1.05"/>
+    <body name="item" pos=".6 .2 1"><freejoint/><geom name="item" type="sphere" size=".05"/></body>
+    </worldbody><actuator/></mujoco>"""
+
+
+def test_a_carried_item_rides_the_base_and_its_collisions_count(monkeypatch):
+    import numpy as np
+    from types import SimpleNamespace
+    monkeypatch.setitem(globals(), "ROBOT", CARRY)
+    mj, model = mobile_model()
+    base = bare_base(mj, model)
+    item = model.body("item")
+    rig = SimpleNamespace(tool=item.id, object_start=int(model.jnt_qposadr[item.jntadr[0]]),
+                          object_geoms={model.geom("item").id})
+    scratch = base.scratch()
+    base.place(scratch, np.array([0., 0., np.pi / 2]), rig)
+    np.testing.assert_allclose(scratch.body("item").xpos, [.1, -.3, 1.], atol=1e-6)
+    ahead = np.array([0., .4, 0.])              # the empty robot clears the post, the item does not
+    assert base.free(base.scratch(), ahead) and not base.free(base.scratch(), ahead, rig)
+
+
+def test_plans_keep_a_margin_from_the_hard_joint_limits():
+    import numpy as np
+    from dexdemo.planning.arm_ik import LIMIT_MARGIN, inset
+    np.testing.assert_allclose(inset([[-1., 2.]]), [[-1 + LIMIT_MARGIN, 2 - LIMIT_MARGIN]])

@@ -7,7 +7,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from dexdemo.planning.arm_grasp import pose_error, time_path
-from dexdemo.planning.arm_ik import ArmIK
+from dexdemo.planning.arm_ik import ArmIK, inset
 from .arm_grasp import ARM_LIMITS, arm_verdict, phase_palm_target
 from .contact_execution import ContactExecution, oracle
 from .grasp_scene import APPROACH, LIFT
@@ -23,7 +23,7 @@ def placement_paths(rig, plan):
     delta_goal = np.asarray(plan.get("transfer_xyz", [TRANSFER, 0.0, 0.0]))
     ik = ArmIK(
         m,
-        getattr(rig, "limits", ARM_LIMITS),
+        inset(getattr(rig, "limits", ARM_LIMITS)),
         rig.flange,
         qpos=arm_q,
         dofs=getattr(rig, "arm_dofs", slice(0, 7)),
@@ -32,7 +32,9 @@ def placement_paths(rig, plan):
     data = mj.MjData(m)
     inverse = np.linalg.inv(rig.mount)
     held = plan.get("held_start", False)
-    q = rig.data.qpos[arm_q].copy() if held else plan["lift"].positions[-1]
+    # A held start continues from the last command. Measured joints lag it, which would jump the servo.
+    arm_ctrl = getattr(rig, "arm_ctrl", slice(0, 7))
+    q = rig.data.ctrl[arm_ctrl].copy() if held else plan["lift"].positions[-1]
     previous = np.zeros(3) if held else np.array([0.0, 0.0, LIFT])
     turn = np.asarray(plan.get("transfer_rotation_vector", np.zeros(3)))
     initial = m.qpos0[rig.object_start : rig.object_start + 7].copy()
@@ -42,6 +44,7 @@ def placement_paths(rig, plan):
     elif hasattr(rig, "home"):
         mj.mj_resetDataKeyframe(m, data, rig.home)
         initial = data.qpos[rig.object_start : rig.object_start + 7].copy()
+    mj.mj_forward(m, data)
     start_object = Rotation.from_quat(np.roll(initial[3:], -1))
     palm_offset = plan["palm_target"][:3, 3] - initial[:3]
     previous_fraction = 0.0
@@ -99,7 +102,9 @@ def placement_paths(rig, plan):
                     data.qpos[rig.object_start + 3 : rig.object_start + 7] = np.roll(
                         (Rotation.from_rotvec(blend * turn) * start_object).as_quat(), 1
                     )
-                mj.mj_forward(m, data)
+                mj.mj_kinematics(m, data)
+                mj.mj_comPos(m, data)
+                mj.mj_collision(m, data)
                 if rig.blocked(data, allow_grasp=True):
                     raise ValueError("PlacementPathCollision:" + name)
                 for c in data.contact:
@@ -185,6 +190,8 @@ def trial(rig, plan, output, candidate, close, *, segment=None, continuation=Non
             1,
         )
 
+    own = set(rig.robot) | set(rig.object_geoms)
+
     def sample(stage):
         digits, support, load, depth, forbidden, records = contact_sample(
             rig, len(rows)
@@ -196,7 +203,9 @@ def trial(rig, plan, output, candidate, close, *, segment=None, continuation=Non
                 dynamic=True,
             )
         )
-        contacts.extend(records)
+        # A full scene has hundreds of resting contacts each step. Keep those of the robot and object.
+        contacts.extend(r for r in records if not hasattr(rig, "receiver")
+                        or not own.isdisjoint(r[1:3]))
         coupling = np.max(
             abs(
                 d.qpos[rig.qadr][rig.hand.passive]

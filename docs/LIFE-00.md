@@ -47,9 +47,9 @@ DEXDEMO_WORKER_C_ROOT=/path/to/c1 python -m dexdemo.competition_run life-c1 --dr
 
 在 C1 仿真中，牛奶盒由固定位置够不到，底座移动并转身后抓取、抬升和保持通过，张手负对照未抓住。证据为单一初始状态的一次通过，没有做扰动。
 
-- 牛奶盒之外的五件物品尚无验证过的抓姿，`CheckReach` 返回 `NoValidatedGrasp`。
+- 杯和碗已连续取放通过，见 [抓取记录](HAND_GRASP.md)。盘、勺、香蕉皮尚无验证过的抓姿，`CheckReach` 返回 `NoValidatedGrasp`。
 - 抹布的 `CheckReach` 不做计算，由后续技能报告缺失。
-- 持物后的放置沿用当前底座，未做重新选位；持物移动和放置均未验证。
+- 持物后会重新判断到达性并选位，路线检查包含手中物体。
 - 整任务的 C1 运行尚未跑通，开盖是已知的耗时环节。
 
 ## 证据等级

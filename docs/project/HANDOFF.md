@@ -1,5 +1,9 @@
 # ChatGPT / Codex 交接
 
+## 手物抓取
+
+分支 `work/hand-grasp`（未提交）在生活任务框架上接入杯、碗、奶盒抓姿和持物放置，杯与碗在 C1 连续取放通过。与 `feature/life-verdict` 有重叠改动，合并时须解决。见 [抓取记录](../HAND_GRASP.md) 和 [#29](https://github.com/kkbo99/skill/issues/29)。
+
 ## LIFE-00 生活任务框架
 
 分支 `feature/life-framework` 见 [#57](https://github.com/kkbo99/skill/pull/57)。整任务编排、Mock 后端和 C1 后端入口见 [生活任务框架](../LIFE-00.md)，进度见 [#29](https://github.com/kkbo99/skill/issues/29)。C1 中牛奶盒已能先判断到达性、移动底座再抓取；下一步是其余物品的抓姿、持物放置和开盖。
