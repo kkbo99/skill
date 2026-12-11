@@ -2,7 +2,7 @@
 
 ## 手物抓取
 
-分支 `work/hand-grasp`（未提交）在生活任务框架上接入杯、碗、奶盒抓姿和持物放置，杯与碗在 C1 连续取放通过。与 `feature/life-verdict` 有重叠改动，合并时须解决。见 [抓取记录](../HAND_GRASP.md) 和 [#29](https://github.com/kkbo99/skill/issues/29)。
+分支 `work/hand-grasp` 已合入统一控制接口，在生活任务框架上接入杯、碗、奶盒抓姿和持物放置，杯与碗在 C1 连续取放通过。见 [抓取记录](../HAND_GRASP.md) 和 [#29](https://github.com/kkbo99/skill/issues/29)。
 
 ## LIFE-00 生活任务框架
 

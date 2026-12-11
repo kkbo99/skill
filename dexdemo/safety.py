@@ -144,6 +144,10 @@ class SafetyGateway:
         self.stop(reason)
         raise SafetyStop(reason)
 
+    def check_live(self) -> RobotState:
+        """Fresh feedback that passed every continuous check. Anything else stops the robot."""
+        return self._check_live()
+
     def _check_live(self) -> RobotState:
         if self.latched:
             raise SafetyStop(self.latched)

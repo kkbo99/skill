@@ -174,31 +174,11 @@ class MobileBase:
         return find_path(self.pose, goal, self.limits,
                          lambda p: self.free(scratch, p, carried), budget=400)
 
-    def drive(self, route, carried=frozenset()):
-        """Follow the route with the base servos. Returns a failure code or None, and measurements."""
-        m, d = self.model, self.data
-        path = time_path(route, self.speed, minimum_total=1.0)
-        steps = int(np.ceil(path.duration / m.opt.timestep))
-        worst, hit = 0.0, None
-        for i in range(steps + 300):
-            d.ctrl[self.ctrl] = path.at(min(path.duration, (i + 1) * m.opt.timestep))
-            mj.mj_step(m, d)
-            worst = max(worst, float(np.max(abs(d.qpos[self.q] - d.ctrl[self.ctrl]))))
-            hit = self.collision(d, carried)
-            if hit or d.warning.number.any() or not np.isfinite(d.qpos).all():
-                d.ctrl[self.ctrl] = d.qpos[self.q]
-                break
-        mj.mj_forward(m, d)
-        error = float(np.max(abs(d.qpos[self.q] - route[-1])))
-        stats = dict(steps=i + 1, tracking_error=worst, final_error=error, collision=hit)
-        if hit:
-            return "BaseCollision", stats
-        if d.warning.number.any() or not np.isfinite(d.qpos).all():
-            return "UnstableSimulation", stats
-        return (None if error < 0.005 else "BaseTracking"), stats
+    def timed(self, route):
+        return time_path(route, self.speed, minimum_total=1.0)
 
 
-def receiver_entries(model, data, base, rig, clearance, closure, turns=16, grid=5, most=8):
+def receiver_entries(model, data, base, rig, clearance, closure, turns=36, grid=9, most=8):
     """Landings where the hand can lower an object into the receiver, let go and leave, for any arm.
 
     The object is only turned about the vertical. Returns (position, rotation, release) at most once

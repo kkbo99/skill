@@ -2,22 +2,31 @@
 from collections import Counter
 from copy import copy
 from dataclasses import replace
+from xml.etree import ElementTree as ET
 
 import mujoco as mj
 import numpy as np
 
+from dexdemo.adapters.mujoco import MuJoCoAdapter, SimulationConfig, simulation_gateway
 from dexdemo.life import MOTIONS, LifeTools
+from dexdemo.manipulation import Manipulator
 from dexdemo.planning.wa37_grasp import checked_entry, index_data, wrist_inputs
 from dexdemo.planning.wa37_pickplace import CompetitionRig, fits_inside, plan_grasp
+from dexdemo.simulation.arm_o6 import URDF
 from dexdemo.simulation.competition_c1 import C1ControlSession
 from dexdemo.simulation.grasp_scene import APPROACH, LIFT
 from dexdemo.simulation.grasp_validation import contact_sample
-from dexdemo.simulation.mobile_base import MobileBase, receiver_entries, robot_only
+from dexdemo.simulation.mobile_base import AXES, MobileBase, receiver_entries, robot_only
+from dexdemo.simulation.o6_grasp import O6Grasp
+from dexdemo.simulation.wa37_arm_execution import Recorder, assess_pick, hand_object_gap
 from dexdemo.simulation.wa37_c1_scene import competition_xml
 from dexdemo.simulation.wa37_cleaning import CleaningScene
 from dexdemo.simulation.wa37_session import outcome
 from dexdemo.toolbox import LocalTool
 
+HAND_SPEED = 2.0                 # rad/s, assumed until the real hand is measured
+MIN_GRASP_EFFORT = 0.02          # N·m, simulated drives: at least 0.04 when holding, 0.002 when empty
+URDF_SPEED = [float(j.find("limit").get("velocity")) for j in ET.parse(URDF).findall("joint")]
 # How far the fingers close before the approach. Opening fully can strike a neighbouring object.
 PRESHAPES = (0.0, 0.2, 0.3, 0.4)
 
@@ -38,6 +47,7 @@ def palm_goals(rig, entry):
 
 class LifeC1(LifeTools, C1ControlSession):
     mode = "simulation"
+    evidence_level = "simulation_physics"
     operations = moving_operations = MOTIONS
     mobile_base = True
     pace = 3.0        # the arm servo lags about 0.1 s, too much for the tracking gate at full speed
@@ -50,8 +60,68 @@ class LifeC1(LifeTools, C1ControlSession):
             competition_xml(self.scene, self.rules["scene_sha256"], True)))
         self.parking, self.preshapes, self.selected, self.landing = {}, {}, {}, {}
         self.rejected = Counter()
+        self.adapter, self.manipulator = self.robot(self.data)
         self.cleaning = CleaningScene(self.model)
         self.setup_mission()
+
+    def robot(self, data):
+        """The simulated robot behind the same adapter, gateway and limits a real one would use."""
+        m, sdk = self.model, O6Grasp()
+        arm = {f"right_j{i}": f"right_j{i}" for i in range(1, 8)}
+        hand = {n: "right_" + n.removeprefix("rh_") for n in sdk.names}
+        base = {n: n for n in AXES}
+        limits = {n: (*map(float, m.joint(n).range), float(v), 1e6)
+                  for n, v in zip(arm, np.minimum(URDF_SPEED, 0.65))}
+        limits.update({n: (*map(float, b), HAND_SPEED, 4.000001) for n, b in zip(sdk.names, sdk.bounds)})
+        limits.update({n: (*map(float, m.joint(n).range), float(v), 1e6)
+                       for n, v in zip(AXES, self.base.speed)})
+        config = SimulationConfig({
+            "arm": {"joints": list(arm), "position_tolerance": 0.02},
+            "base": {"joints": list(base), "position_tolerance": 0.005},
+            "hand": {"dof": 6, "position_tolerance": 0.1, "joints": list(hand), "actuated_joints": list(hand),
+                     "grasp_sensing": {"thumb": [sdk.names[0]], "fingers": list(sdk.names[2:]),
+                                       "min_effort": MIN_GRASP_EFFORT}},
+            "limits": {"joints": {n: dict(zip(("lower", "upper", "velocity", "effort"), v))
+                                  for n, v in limits.items()},
+                       "workspace": {"min": [-1.0, -1.0, 0.75], "max": [2.2, 1.7, 2.0]},
+                       "tcp_speed": 0.6},
+            "safety": {"state_max_age_s": 0.3, "tool_slip_samples": 50,
+                       "verified_skills": ["life_pick", "life_base"]}})
+        adapter = MuJoCoAdapter(m, data, {"arm": arm, "hand": hand, "base": base}, "right_hand_base_link")
+        return adapter, Manipulator(simulation_gateway(adapter, config), config)
+
+    @staticmethod
+    def watched(adapter, observer, action):
+        adapter.observers = [observer]
+        try:
+            return action()
+        finally:
+            adapter.observers = []
+
+    def place_object(self, **args):
+        result = super().place_object(**args)
+        if result["ok"]:                      # the hand let go on purpose
+            self.manipulator.gw.tool_expected = False
+        return result
+
+    def execute_pick(self, rig, plan, name, close, context):
+        """Pick through the shared control interface, then judge it by simulation truth."""
+        live = rig.data is self.data
+        adapter, manipulator = (self.adapter, self.manipulator) if live else self.robot(rig.data)
+        recorder, gap = Recorder(rig), hand_object_gap(rig)
+        up, palm = np.array([0.0, 0.0, LIFT]), plan["palm_target"][:3, 3]
+        plan = dict(plan, tcp_targets={"transit": tuple(palm + APPROACH * plan["approach_outward"]),
+                                       "approach": tuple(palm), "lift": tuple(palm + up)})
+        recorder.sample("settle")
+        feedback = self.watched(adapter, lambda: recorder.sample(manipulator.phase) and None,
+                                 lambda: manipulator.pick(plan, close=close))
+        path = self.attempt / f"{name}-{'closed' if close else 'open'}.npz"
+        result, reference, bottom = assess_pick(rig, recorder, plan, gap, path)
+        if not feedback["ok"] and (result["success"] or result["failure"] == "Incomplete"):
+            result.update(success=False, failure=feedback["reason"])
+        if result["success"]:
+            context.update(reference=reference, initial_bottom=bottom)
+        return dict(result, closed=close, feedback=feedback)
 
     def dispatch_motion(self, req, spec, plugin):
         return C1ControlSession.dispatch(self, req, spec, plugin)
@@ -220,10 +290,18 @@ class LifeC1(LifeTools, C1ControlSession):
         if route is None or self.reach.get(instance) != "move":
             return outcome("ReachCheckRequired")
         carried = self.held[2].object_geoms if self.held else frozenset()
-        reason, stats = self.base.drive(route, carried)
-        if reason == "UnstableSimulation":
+
+        def collided():
+            pair = self.base.collision(self.data, carried)
+            return f"BaseCollision {pair}" if pair else None
+
+        result = self.watched(self.adapter, collided,
+                               lambda: self.manipulator.drive(self.base.timed(route)))
+        if "UnstableSimulation" in (result["reason"] or ""):
             self.world.holding = "unknown"
-        return outcome(reason, base_pose=self.base.pose.tolist(), **stats)
+        error = float(np.max(abs(self.base.pose - route[-1])))
+        return outcome(result["reason"], base_pose=self.base.pose.tolist(), final_error=error, **{
+            k: result[k] for k in ("phase", "stopped")})
 
     def physical_goal(self, name, args, prior_hold):
         if name != "MoveBase":
@@ -242,18 +320,60 @@ class LifeC1(LifeTools, C1ControlSession):
         """Hang the held cloth on its rack. The physical skill does not exist yet."""
         return outcome("SkillNotImplemented")
 
+    def begin_mission(self, goals=None):
+        super().begin_mission(goals)
+        for plans in (self.parking, self.preshapes, self.selected, self.landing, self.rejected):
+            plans.clear()
+
+    def touched(self, d):
+        """Items and cloth in contact with any part of the robot, whatever the skills believe."""
+        m, names = self.model, set()
+        cloth = self.rules["cleaning_sequence"][0]["object"]
+        flex = mj.mj_name2id(m, mj.mjtObj.mjOBJ_FLEX, cloth)
+        for c in d.contact:
+            geoms = set(map(int, c.geom))
+            if geoms & self.base.geoms:
+                names.update(m.body(m.geom_bodyid[g]).name for g in geoms - {-1})
+                if flex in c.flex:
+                    names.add(cloth)
+        return sorted(names & {cloth, *self.rules["receiver_by_instance"]})
+
+    def unstored(self, d, instance, receiver, touched):
+        """Why an item does not count as stored, or None. Being inside the receiver is not enough."""
+        m, body = self.model, self.model.body(instance)
+        geoms = set(np.flatnonzero((m.geom_bodyid == body.id) & (m.geom_contype != 0)))
+        if instance in touched:
+            return "TouchedByRobot"
+        if not fits_inside(m, d, m.site(receiver + "_interior").id, geoms):
+            return "OutsideReceiver"
+        floor, support, wrench = m.geom(receiver + "_floor").id, 0.0, np.zeros(6)
+        for i, c in enumerate(d.contact):
+            if floor in c.geom and geoms.intersection(map(int, c.geom)):
+                mj.mj_contactForce(m, d, i, wrench)
+                support += wrench[0]
+        if support < 0.01:
+            return "Unsupported"
+        start = m.body_dofadr[body.id]
+        if np.linalg.norm(d.qvel[start : start + 6]) > 0.01:
+            return "Moving"
+        return None
+
     def measure(self):
-        m, d = self.model, self.data
-        at = {}
-        for name, receiver in self.rules["receiver_by_instance"].items():
-            geoms = set(np.flatnonzero((m.geom_bodyid == m.body(name).id) & (m.geom_contype != 0)))
-            inside = fits_inside(m, d, m.site(receiver + "_interior").id, geoms)
-            at[name] = ("hand" if self.held and self.held[0] == name else
-                        receiver if inside else "table")
+        m, d = self.model, copy(self.data)
+        mj.mj_forward(m, d)                   # on a copy, so measuring never changes the timeline
+        touched = self.touched(d)
+        goals = self.rules["receiver_by_instance"]
+        why = {name: self.unstored(d, name, goal, touched) for name, goal in goals.items()}
+        at = {name: goal if why[name] is None else "hand" if name in touched else "table"
+              for name, goal in goals.items()}
+        why = {name: reason for name, reason in why.items() if reason}
+        why["cloth_hung"] = "NotMeasurable"   # no detector yet, so never reported as done or failed
+        if touched:
+            why["hand_empty"] = "Touching " + ", ".join(touched)
         lids = {}
         for receiver, name in self.rules["bin_lid_joints"].items():
             joint = m.joint(name)
             lids[receiver] = bool(receiver in self.verified_open and
                                   joint.range[1] - d.qpos[joint.qposadr[0]] <= np.deg2rad(5))
-        return dict(at=at, lids=lids, cloth_hung=False,
+        return dict(at=at, lids=lids, cloth_hung=None, hand=touched, why=why,
                     clean=bool(self.cleaning.collected(d).all() and self.cleaning.debris_at_rest(d)))
