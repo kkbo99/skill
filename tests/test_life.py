@@ -199,13 +199,29 @@ def bare_base(mj, model):
     return base
 
 
+def drive(base, route, reuse=None):
+    from dexdemo.adapters.mujoco import MuJoCoAdapter, SimulationConfig, simulation_gateway
+    from dexdemo.manipulation import Manipulator
+    from dexdemo.simulation.mobile_base import AXES
+    if reuse is None:
+        config = SimulationConfig({
+            "base": {"joints": list(AXES), "position_tolerance": .005},
+            "limits": {"joints": {n: {"lower": float(lo), "upper": float(hi), "velocity": float(v), "effort": 1e6}
+                                  for n, (lo, hi), v in zip(AXES, base.limits, base.speed)}},
+            "safety": {"state_max_age_s": .3, "verified_skills": ["life_base"]}})
+        adapter = MuJoCoAdapter(base.model, base.data, {"base": {n: n for n in AXES}}, None)
+        adapter.observers = [lambda: (lambda hit: f"BaseCollision {hit}" if hit else None)(base.collision(base.data))]
+        reuse = Manipulator(simulation_gateway(adapter, config), config)
+    return reuse.drive(base.timed(route)), reuse
+
+
 def test_mobile_base_keeps_the_mounted_pose_and_drives_to_a_goal():
     import numpy as np
     mj, model = mobile_model()
     base = bare_base(mj, model)
     np.testing.assert_allclose(base.data.body("wy_torso").xpos, [.6, -.3, 1.05])
-    failure, stats = base.drive(base.route(np.array([-.4, .2, .6])))
-    assert failure is None and stats["final_error"] < .002
+    result, _ = drive(base, base.route(np.array([-.4, .2, .6])))
+    assert result["ok"]
     np.testing.assert_allclose(base.pose, [-.4, .2, .6], atol=.002)
 
 
@@ -216,8 +232,14 @@ def test_mobile_base_refuses_a_blocked_goal_and_stops_on_contact():
     goal = np.array([0., 1.5, 0.])
     with pytest.raises(ValueError, match="PregraspCollision"):
         base.route(goal)
-    failure, stats = base.drive(np.array([base.pose, goal]))
-    assert failure == "BaseCollision" and "wall" in stats["collision"]
+    result, adapter = drive(base, np.array([base.pose, goal]))
+    assert not result["ok"] and "wall" in result["reason"] and result["stopped"]
+    reached = base.pose[1]
+    for _ in range(500):                      # the stop holds the robot where it is
+        mj.mj_step(model, base.data)
+    assert abs(base.pose[1] - reached) < .05 and reached < 1.5
+    again, _ = drive(base, np.array([base.pose, np.zeros(3)]), adapter)
+    assert not again["ok"]                    # latched until an operator resets it
 
 
 def test_preshape_keeps_the_validated_grip():

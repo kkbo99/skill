@@ -170,6 +170,11 @@ class SimulationToolbox(Toolbox):
         """The finger motion for a pick. A scene may start it partly closed to clear neighbours."""
         return closure
 
+    def execute_pick(self, rig, plan, name, close, context):
+        return trial(
+            rig, plan, self.attempt, name, close, segment="pick", continuation=context
+        )
+
     def pick_object(self, *, instance, grasp_id=None):
         """Plan rigid C1 grasps or lift-verify a cloth pinch already present at the fingers."""
         diagnostic = dict(ik_seeds=0, pregrasp_ik=0)
@@ -212,26 +217,10 @@ class SimulationToolbox(Toolbox):
             )
             control = copy(rig)
             control.data = copy(self.data)
-            negative = trial(
-                control,
-                plan,
-                self.attempt,
-                "negative",
-                False,
-                segment="pick",
-                continuation={},
-            )
+            negative = self.execute_pick(control, plan, "negative", False, {})
             diagnostic["negative"] = negative
             context = {}
-            actual = trial(
-                rig,
-                plan,
-                self.attempt,
-                "pickup",
-                True,
-                segment="pick",
-                continuation=context,
-            )
+            actual = self.execute_pick(rig, plan, "pickup", True, context)
             diagnostic["trial"] = actual
             if not actual["success"]:
                 if actual["final_phase"] in ("close", "confirm", "lift", "hold"):
