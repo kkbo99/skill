@@ -1,6 +1,6 @@
 # 现有架构
 
-本页以 `91efc0f34e9b818a265bc8b5f9f2210da1426b37` 的提交树为准。B1 的原始实验基线为 `f4e957c`，随后提交的真实资产增量见 [真实资产报告](../V0.4_Real_Assets.md)。[模块注册表](module-registry.md) 记录实现和验收级别，[目标架构](target.md) 保留演进边界。
+本页以 `0ddb5bc7397034531316f9908713985d94aacf87` 的提交树为准。B1 的原始实验基线为 `f4e957c`，随后提交的真实资产增量见 [真实资产报告](../V0.4_Real_Assets.md)。[模块注册表](module-registry.md) 记录实现和验收级别，[目标架构](target.md) 保留演进边界。
 
 更新当前架构时，在受影响的图、模块或说明旁链接对应 Issue 和验证证据。[GitHub Issues](https://github.com/kkbo99/skill/issues) 记录变更和验收流程，图表与证据保留对应源码版本。 [协作流程 #1](https://github.com/kkbo99/skill/issues/1)
 
@@ -8,7 +8,7 @@ ARCH-01 在 B1 仿真链上绑定任务、Oracle 物体、场景和关节初态�
 
 ## 功能架构
 
-Source commit: `91efc0f34e9b818a265bc8b5f9f2210da1426b37`
+Source commit: `0ddb5bc7397034531316f9908713985d94aacf87`
 
 ```mermaid
 flowchart LR
@@ -47,7 +47,7 @@ flowchart LR
 
 ## 数据流和运行时绑定
 
-Source commit: `91efc0f34e9b818a265bc8b5f9f2210da1426b37`
+Source commit: `0ddb5bc7397034531316f9908713985d94aacf87`
 
 ```mermaid
 flowchart TD
