@@ -411,3 +411,28 @@ def test_c1_judge_accepts_an_item_that_really_settled(c1):
     record = json.loads((Path(c1.output) / verdict["record"]).read_text())
     d.qpos[:], d.qvel[:] = record["snapshot"]["qpos"], record["snapshot"]["qvel"]
     assert c1.judge()["goals"] == verdict["goals"]             # recomputed from the saved state
+
+
+def test_c1_planning_sees_only_the_believed_items(c1):
+    import numpy as np
+    m, d = c1.model, c1.data
+    carton_at(c1, [.6, .3, .9])
+    wrong = c1.true_pose("milk_carton_1")
+    wrong[0, 3] += .05
+    exact, before = c1.perceive, d.qpos.copy()
+    try:
+        c1.perceive = lambda: {**exact(), "milk_carton_1": wrong}
+        assert c1.look() is None
+        believed = c1.estimated()
+        body = m.body("milk_carton_1").id
+        np.testing.assert_allclose(believed.xpos[body], wrong[:3, 3])
+        np.testing.assert_array_equal(d.qpos, before)          # believing never moves the real item
+        c1.perceive = lambda: {**exact(), "milk_carton_1": wrong}
+        carton_at(c1, [.7, .2, .9])                             # moved without anyone looking again
+        np.testing.assert_allclose(c1.estimated().xpos[body], wrong[:3, 3])
+        c1.belief.clear()
+        c1.perceive = lambda: {k: v for k, v in exact().items() if k != "milk_carton_1"}
+        assert c1.look() == "ObjectNotLocated milk_carton_1"    # never filled in from the truth
+    finally:
+        del c1.perceive
+        c1.belief.clear()

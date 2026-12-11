@@ -60,6 +60,7 @@ class LifeC1(LifeTools, C1ControlSession):
             competition_xml(self.scene, self.rules["scene_sha256"], True)))
         self.parking, self.preshapes, self.selected, self.landing = {}, {}, {}, {}
         self.rejected = Counter()
+        self.belief = {}
         self.adapter, self.manipulator = self.robot(self.data)
         self.cleaning = CleaningScene(self.model)
         self.setup_mission()
@@ -123,6 +124,46 @@ class LifeC1(LifeTools, C1ControlSession):
             context.update(reference=reference, initial_bottom=bottom)
         return dict(result, closed=close, feedback=feedback)
 
+    def true_pose(self, instance):
+        body, pose = self.model.body(instance).id, np.eye(4)
+        pose[:3, :3], pose[:3, 3] = self.data.xmat[body].reshape(3, 3), self.data.xpos[body]
+        return pose
+
+    def perceive(self):
+        """World poses of the items that can be located now. Perception replaces this simulated truth."""
+        return {name: self.true_pose(name) for name in self.rules["receiver_by_instance"]}
+
+    def look(self):
+        """Refresh what the robot believes. Returns why that is not enough to plan with, or None."""
+        self.belief.update(self.perceive())
+        if self.held:
+            self.belief.pop(self.held[0], None)
+        missing = [n for n in self.rules["receiver_by_instance"]
+                   if n not in self.belief and not (self.held and self.held[0] == n)]
+        return "ObjectNotLocated " + ", ".join(missing) if missing else None
+
+    def estimated(self):
+        """The scene as the robot believes it: measured joints, looked-up items, and the held item where
+        its grasp puts it. The furniture, lids and cloth are still simulation truth."""
+        d, poses = copy(self.data), dict(self.belief)
+        if self.held:
+            instance, _, rig, _, context = self.held
+            palm = np.eye(4)
+            palm[:3, :3], palm[:3, 3] = d.xmat[rig.palm].reshape(3, 3), d.xpos[rig.palm]
+            poses[instance] = palm @ np.linalg.inv(context["T_object_palm"])
+        for name, pose in poses.items():
+            q = self.model.jnt_qposadr[self.model.body_jntadr[self.model.body(name).id]]
+            d.qpos[q:q + 3] = pose[:3, 3]
+            mj.mju_mat2Quat(d.qpos[q + 3:q + 7], pose[:3, :3].ravel())
+        mj.mj_forward(self.model, d)
+        return d
+
+    def planning_base(self, data):
+        """The base planner working on the believed scene instead of the true one."""
+        base = copy(self.base)
+        base.data = data
+        return base
+
     def dispatch_motion(self, req, spec, plugin):
         return C1ControlSession.dispatch(self, req, spec, plugin)
 
@@ -131,6 +172,7 @@ class LifeC1(LifeTools, C1ControlSession):
         if instance == self.rules["cleaning_sequence"][0]["object"]:
             return super().pick_object(instance=instance)
         reason, grasps = self.grasps(instance)
+        reason = reason or self.look()
         if reason:
             return outcome(reason)
         grasp_id = self.selected.pop(instance, grasps[0]["record"]["grasp_id"])
@@ -162,7 +204,7 @@ class LifeC1(LifeTools, C1ControlSession):
     def plan_failure(self, pose, instance, rig, entry, closure):
         """Why a pick cannot be planned with the base at a pose, or None. Keeps the preshape that works."""
         trial = copy(rig)
-        trial.data = copy(self.data)
+        trial.data = copy(rig.data)
         trial.data.qpos[self.base.q] = trial.data.ctrl[self.base.ctrl] = pose
         mj.mj_forward(self.model, trial.data)
         for start in PRESHAPES:
@@ -186,9 +228,12 @@ class LifeC1(LifeTools, C1ControlSession):
         if self.held and self.held[0] == instance:
             return self.assess_placement(instance)
         reason, grasps = self.grasps(instance)
+        reason = reason or self.look()
         if reason:
             return reason, None
         self.reach_report = dict(tried=[])
+        believed = self.estimated()
+        base = self.planning_base(believed)
         usable, reachable = [], False
         for item in grasps:
             entry = item["record"]
@@ -196,7 +241,7 @@ class LifeC1(LifeTools, C1ControlSession):
                 checked_entry(item)
                 _, hand, _, closure, _ = wrist_inputs(entry)
                 rig = CompetitionRig(entry["asset_ref"], self.rules["receiver_by_instance"][instance],
-                                     hand, live=(self.model, self.data))
+                                     hand, live=(self.model, believed))
             except (KeyError, ValueError, OSError) as exc:
                 reason = str(exc)
                 continue
@@ -205,17 +250,17 @@ class LifeC1(LifeTools, C1ControlSession):
             return reason, None
         # No drive at all beats any drive, so every grasp is tried from here first.
         for entry, closure, rig in usable:
-            if self.plan_failure(self.base.pose, instance, rig, entry, closure) is None:
+            if self.plan_failure(base.pose, instance, rig, entry, closure) is None:
                 self.selected[instance] = entry["grasp_id"]
                 return None, "ready"
         for entry, closure, rig in usable:
-            poses = self.base.candidates(palm_goals(rig, entry))
+            poses = base.candidates(palm_goals(rig, entry))
             reachable |= bool(poses)
             for pose in poses[:6]:
                 failed = self.plan_failure(pose, instance, rig, entry, closure)
                 if failed is None:
                     try:
-                        self.parking[instance] = self.base.route(pose)
+                        self.parking[instance] = base.route(pose)
                         self.selected[instance] = entry["grasp_id"]
                         return None, "move"
                     except ValueError as exc:
@@ -230,9 +275,15 @@ class LifeC1(LifeTools, C1ControlSession):
 
     def assess_placement(self, instance):
         """Whether the held item can be put down from here, or where the base must carry it first."""
-        _, receiver, rig, pickup, context = self.held
+        reason = self.look()
+        if reason:
+            return reason, None
+        _, receiver, held, pickup, context = self.held
+        d = self.estimated()
+        base, rig = self.planning_base(d), copy(held)
+        rig.data = d
         closure = pickup["finger_closure"]
-        entries = receiver_entries(self.model, self.data, self.base, rig,
+        entries = receiver_entries(self.model, d, base, rig,
                                    pickup["carry_clearance"], closure)
         self.reach_report = dict(entries=len(entries), tried=[])
         if not entries:
@@ -240,8 +291,8 @@ class LifeC1(LifeTools, C1ControlSession):
 
         def failure(pose, entry):
             test = copy(rig)
-            test.data = copy(self.data)
-            self.base.place(test.data, pose, rig)
+            test.data = copy(d)
+            base.place(test.data, pose, rig)
             test.data.ctrl[self.base.ctrl] = pose
             mj.mj_forward(self.model, test.data)
             xyz, rotation, release = entry
@@ -252,9 +303,9 @@ class LifeC1(LifeTools, C1ControlSession):
             if self.plan_placement(test, plan, [(xyz, rotation)], diag) is None:
                 return diag["rejections"]
             self.landing[instance] = [(xyz, rotation)]
-            self.held = (instance, receiver, rig, plan, context)
+            self.held = (instance, receiver, held, plan, context)
 
-        here, d = self.base.pose, self.data
+        here = base.pose
         for entry in entries[:4]:
             if failure(here, entry) is None:
                 return None, "ready"
@@ -269,7 +320,7 @@ class LifeC1(LifeTools, C1ControlSession):
             palm[:3, 3] = xyz + turn @ (d.xpos[rig.palm] - d.xpos[rig.tool])
             high = palm.copy()
             high[2, 3] += pickup["carry_clearance"]
-            poses = self.base.candidates([high, palm], samples=250, carried=rig)
+            poses = base.candidates([high, palm], samples=250, carried=rig)
             options += [(entry, pose) for pose in poses[:3]]
         options.sort(key=lambda o: np.abs(o[1] - here) @ [1.0, 1.0, 0.3])
         self.reach_report["kinematic"] = len(options)
@@ -277,7 +328,7 @@ class LifeC1(LifeTools, C1ControlSession):
             failed = failure(pose, entry)
             if failed is None:
                 try:
-                    self.parking[instance] = self.base.route(pose, rig)
+                    self.parking[instance] = base.route(pose, rig)
                     return None, "move"
                 except ValueError as exc:
                     failed = [str(exc)]
@@ -322,6 +373,7 @@ class LifeC1(LifeTools, C1ControlSession):
 
     def begin_mission(self, goals=None):
         super().begin_mission(goals)
+        self.belief.clear()
         for plans in (self.parking, self.preshapes, self.selected, self.landing, self.rejected):
             plans.clear()
 

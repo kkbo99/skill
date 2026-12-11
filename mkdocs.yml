@@ -76,6 +76,7 @@ nav:
       - OpenRUA 比赛集成: SYS-INT-01.md
       - 手物抓取搜索: HAND_GRASP.md
       - 生活任务框架: LIFE-00.md
+      - 杯碗误差测试: SKILL_ROBUSTNESS.md
       - 无 CAD 位姿: POSE-SPEC-02.md
       - POSE 限定验收: evidence/review/pose46-acceptance.md
       - OBJ 阶段研究: evidence/review/obj50.md
