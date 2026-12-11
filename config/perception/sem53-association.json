@@ -1,0 +1,58 @@
+{
+  "schema": "sem53-independent-association-1",
+  "thresholds": {
+    "min_bbox_iou": 0.25,
+    "min_containment": 0.5,
+    "max_center_distance": 0.5
+  },
+  "selection": "maximum development mask F1, fixed grid order breaks ties",
+  "development_report_sha256": "acb9c787a76bd3254d6bf3a28dc8b13ac2ad11eaf2e22a559da747bd507e372d",
+  "development_scores_sha256": "375c82d8119f8cdaee9995523514b17788191f1cbf0458d2d141d35e053b3c12",
+  "grid": [
+    {
+      "thresholds": {
+        "min_bbox_iou": 0.25,
+        "min_containment": 0.5,
+        "max_center_distance": 0.5
+      },
+      "metrics": {
+        "tp": 9,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      }
+    },
+    {
+      "thresholds": {
+        "min_bbox_iou": 0.1,
+        "min_containment": 0.25,
+        "max_center_distance": 1.0
+      },
+      "metrics": {
+        "tp": 9,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      }
+    },
+    {
+      "thresholds": {
+        "min_bbox_iou": 0.5,
+        "min_containment": 0.75,
+        "max_center_distance": 0.25
+      },
+      "metrics": {
+        "tp": 9,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      }
+    }
+  ]
+}
