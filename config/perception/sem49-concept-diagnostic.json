@@ -1,0 +1,14 @@
+{
+  "schema": "sem49-concept-diagnostic-1",
+  "split": "development",
+  "selection_reason": "First fixed tabletop query block including object, part, synonym and negative, plus the first fixed and wrist cup query of the same-class scene. Frozen before inference.",
+  "requests": {"r0013":"object","r0014":"object","r0015":"object","r0016":"object","r0017":"part","r0018":"negative","r0019":"object","r0020":"part","r0053":"object","r0055":"object"},
+  "arms": ["text", "box", "text_box"],
+  "query_scope": "concept_discovery",
+  "candidate_default": "diagnostic_only",
+  "outside_definition": "A nonempty returned mask has zero pixels in the input half-open exemplar box. Partially overlapping returns retain fractional overlap.",
+  "match_iou": 0.5,
+  "legacy_attribution": "legacy_mapping_unavailable",
+  "policy": {"resolution":1008,"proposal_threshold":0.25,"score_threshold":0.5,"duplicate_iou":0.8},
+  "proposals_sha256": "852e54efbfcd0a09b8cc4a718a365789ecdccf71d54f1ecb59f7c2550cde391c"
+}

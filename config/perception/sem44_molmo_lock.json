@@ -1,0 +1,22 @@
+{
+  "model": "allenai/Molmo3-4B",
+  "revision": "652d8f8166420a34bab1cde0a841290eb1c43f4d",
+  "license": "apache-2.0",
+  "sha256": {
+    "README.md": "8b070f4da97564d47418d94da251b0f779a2220f8914fe27a3f5a556aeffd745",
+    "chat_template.jinja": "ca8881757179c6d72ee512b5fc445279320cdde6189e53b4952a52344e4430a2",
+    "config.json": "949a3bb0b0934cd1f5ab970fcfd6c5d516a5f8489cf8a0c1fe9f972ecc4fb055",
+    "configuration_molmo3.py": "f7aa019b17b43901552976aadb40ff208970354871dbdf36c98dd47e883be7f0",
+    "generation_config.json": "f5438f45c9900301b92569f17a923688d86e5d6eaaaa1fed9c1097863a3677ac",
+    "model-00001-of-00004.safetensors": "ceef280c623a195159e773c247571e1744b513b7e7424769e264c7e9d19213d4",
+    "model-00002-of-00004.safetensors": "acccf88ee1d981cf4fc2e5d5318dbefc4e845fd095ccfb716c1f9b042337842a",
+    "model-00003-of-00004.safetensors": "e88eb8e5a58f74c8fd66d830d43d0f0f0e6d4c92cf08a20f0e0208f677e69b17",
+    "model-00004-of-00004.safetensors": "eac9da5ff22bc62cf2eecc4c037fc4d6d3ac1cc4a71f178364c3f3c71997e920",
+    "model.safetensors.index.json": "c42394de220002409d67f8fe70e4e4be89d92bb9d9a1fba1ce3b5fb8ee6e0cdf",
+    "modeling_molmo3.py": "57a148b116584deb7a5064fa376cbfe411dfcf8c71475e85f31bf794d4f694e4",
+    "processing_molmo3.py": "6d542c2e351768656c1e79fb62e00e11fec1fdeabf1c3cfa783e16a07ab35148",
+    "processor_config.json": "5c6a9926da0034b96147f4d95568e7e29eba8c80e9916325dc4fea92270c0be1",
+    "tokenizer.json": "0f668f214176a05a05096f603fc944092ea11ebeeb65970550ff25dd01686b85",
+    "tokenizer_config.json": "a7e98f541a8983de872d329317f5d49ae075c3a3785f4aa34f2bc8f5ca99c617"
+  }
+}
