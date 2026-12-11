@@ -111,7 +111,7 @@ class Brain:
 
 def control_client():
     # A native simulation call can include a bounded preview and two physics replays.
-    return Client(timeout=1500) if os.environ.get("DEXDEMO_AGENT_PROFILE") == "competition" else Client()
+    return Client(timeout=7200) if os.environ.get("DEXDEMO_AGENT_PROFILE") == "competition" else Client()
 
 
 def main() -> None:

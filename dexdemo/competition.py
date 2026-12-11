@@ -1,4 +1,5 @@
 """Local simulation Control service for the C1 scene and the qualified box fixture."""
+from functools import partial
 from hashlib import sha256
 from inspect import Parameter
 from pathlib import Path
@@ -11,6 +12,9 @@ from dexdemo.control import Control
 from dexdemo.core.operation_store import digest
 from dexdemo.planning import wa37_grasp, wa37_motion
 from dexdemo.toolbox import Toolbox, failure
+
+
+PROFILES = {"box", "c1", "wrist", "life-mock", "life-c1"}
 
 
 class PlanningTools(Toolbox):
@@ -29,7 +33,7 @@ def observe_competition_target():
     return observe()
 
 
-def tool_schema(name, tool):
+def tool_schema(name, tool, choices=None):
     required = []
     properties = {}
     for key, parameter in tool.signature.parameters.items():
@@ -46,6 +50,8 @@ def tool_schema(name, tool):
             rule["type"] = "integer"
         if key == "allow_prior":
             rule["type"] = "boolean"
+        if choices and key in choices:
+            rule = {"type": "string", "enum": choices[key]}
         properties[key] = rule
     return {"type": "function", "function": {
         "name": name, "description": tool.describe().description,
@@ -55,12 +61,22 @@ def tool_schema(name, tool):
 
 class _CompetitionSession:
 
-    def __init__(self, output, profile="c1"):
-        if profile not in {"box", "c1", "wrist"}:
+    def __init__(self, output, profile="c1", faults=()):
+        if profile not in PROFILES:
             raise ValueError("unknown simulation profile")
         self.profile = profile
         self.output = Path(output)
-        if profile == "c1":
+        life = profile in ("life-mock", "life-c1")
+        if life:
+            if profile == "life-mock":
+                from dexdemo.life_mock import LifeMock
+                self.sim = LifeMock(self.output, faults)
+            else:
+                from dexdemo.simulation.life_c1 import LifeC1
+                self.sim = LifeC1(self.output)
+            self.verifiers = {"VerifyMission"}
+            self.default_goal = "VerifyMission"
+        elif profile == "c1":
             from dexdemo.simulation.competition_c1 import C1ControlSession
             self.sim = C1ControlSession(self.output)
             self.verifiers = {"OpenLid", "PickObject", "PlaceObject", "WipeSurface",
@@ -77,7 +93,7 @@ class _CompetitionSession:
             self.verifiers = {"verify_box_transfer"}
             self.default_goal = "verify_box_transfer"
         planner = C1PlanningTools if profile == "c1" else PlanningTools
-        self.planner = planner(self.output / "planning.sqlite", [] if profile == "wrist" else [
+        self.planner = planner(self.output / "planning.sqlite", [] if life or profile == "wrist" else [
             wa37_grasp.TOOLS, wa37_motion.TOOLS,
             {"observe_competition_target": observe_competition_target}])
         self.lock = threading.RLock()
@@ -120,7 +136,7 @@ class _CompetitionSession:
         if self.profile == "box":
             self.sim.plans.clear()
             self.sim.executions.clear()
-        return dict(ok=True, mode="simulation", profile=self.profile, task_id=self.task_id)
+        return dict(ok=True, mode=self.sim.mode, profile=self.profile, task_id=self.task_id)
 
     def _verdict(self):
         evidence = [i for goal in self.goals for i in self.evidence.get(goal, [])]
@@ -129,7 +145,7 @@ class _CompetitionSession:
         passed = (bool(self.goals) and all(self.evidence.get(goal) for goal in self.goals)
                   and not stop)
         placement = passed and self.profile != "wrist" and self.default_goal in self.goals
-        return dict(ok=True, mode="simulation", profile=self.profile, task_id=self.task_id,
+        return dict(ok=True, mode=self.sim.mode, profile=self.profile, task_id=self.task_id,
                     task_verified=bool(passed), evidence_ids=evidence,
                     placement={"verified": True} if placement else None,
                     safety_stop=stop, grasp_attempts=self.attempts,
@@ -141,11 +157,13 @@ class _CompetitionSession:
             return failure("invalid_arguments")
         with self.lock:
             if op == "_mode":
-                return dict(ok=True, mode="simulation", profile=self.profile)
+                return dict(ok=True, mode=self.sim.mode, profile=self.profile)
             if op == "_competition_tools":
                 tools = {**self.planner.registry.plugins, **self.sim.registry.plugins}
-                return dict(ok=True, tools=[tool_schema(n, t) for n, t in sorted(tools.items())])
-            if (self.sim.gw.latched or self.sim.world.holding == "unknown") and op != "_verdict":
+                return dict(ok=True, tools=[tool_schema(n, t, getattr(self.sim, "choices", None)) for n, t in sorted(tools.items())])
+            uncertain = (self.sim.world.holding == "unknown"
+                         and op not in getattr(self.sim, "recovery_operations", ()))
+            if (self.sim.gw.latched or uncertain) and op != "_verdict":
                 return failure("SimulationStateUncertain")
             if op == "_begin_task":
                 return self._begin(args)
@@ -153,7 +171,7 @@ class _CompetitionSession:
                 return self._verdict()
             if not self.task_id:
                 return failure("TaskNotStarted")
-            service = self.sim if op in self.sim.operations else self.planner
+            service = self.sim if op in self.sim.registry.plugins else self.planner
             if op not in service.registry.plugins:
                 return failure("unknown_tool")
             if op == "plan_motion" and args.get("backend", "cpu") != "cpu":
@@ -194,14 +212,18 @@ class CompetitionControl:
 
     serve = Control.serve
 
-    def __init__(self, output, profile="c1"):
+    def __init__(self, output, profile="c1", faults=()):
         from dexdemo.competition_stop import SimulationProcess
-        if profile not in {"box", "c1", "wrist"}:
+        if profile not in PROFILES:
             raise ValueError("unknown simulation profile")
         self.profile = profile
         Path(output).mkdir(exist_ok=True, parents=True)
         self.output = Path(tempfile.mkdtemp(prefix="competition-", dir=output))
-        self.process = SimulationProcess(_CompetitionSession, self.output, profile)
+        self.mode = "mock" if profile == "life-mock" else "simulation"
+        if faults and profile != "life-mock":
+            raise ValueError("fault injection is limited to the life mock")
+        factory = partial(_CompetitionSession, faults=tuple(faults)) if faults else _CompetitionSession
+        self.process = SimulationProcess(factory, self.output, profile)
 
     def close(self):
         self.process.close()
@@ -221,9 +243,9 @@ class CompetitionControl:
                                        "required": ["reason"], "additionalProperties": False}}})
                 return result
             if op == "_mode":
-                return dict(ok=True, mode="simulation", profile=self.profile)
+                return dict(ok=True, mode=self.mode, profile=self.profile)
             if op == "_verdict":
-                return dict(ok=True, mode="simulation", profile=self.profile, task_id=self.process.task_id,
+                return dict(ok=True, mode=self.mode, profile=self.profile, task_id=self.process.task_id,
                             task_verified=False, evidence_ids=[], placement=None,
                             safety_stop=self.process.reason, reason_code="SimulationStateUncertain",
                             grasp_attempts=self.process.attempts)
