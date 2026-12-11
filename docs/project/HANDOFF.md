@@ -1,5 +1,9 @@
 # ChatGPT / Codex 交接
 
+## SYS-INT-01 集成分支
+
+工作分支 `integration/sys-int-01` 基于公开主线 `335763e`，合入 Worker A R7 的仿真与规划实现，并沿用主线的 Worker B 位姿契约。复现命令、输入、按任务拆分的验证结果与限制见 [运行与验收记录](../SYS-INT-01.md)。正式验收见 [#56](https://github.com/kkbo99/skill/issues/56)。
+
 从 [README](../../README.md) 进入。先读 [状态](STATUS.md)、[架构与数据流](../architecture/current.md) 和 [模块索引](../architecture/module-registry.md)，再按 [验收证据索引](reports.md) 打开各阶段报告。检查当前分支和工作区状态后运行 [文档校验](maintenance.md)。
 
 - 机器人基线包含 V0.4 A、B0、B1、真实资产和工程工作台。原始本地参考为 `7fca148`（机器人源码）与 `525f90c`（工作台交接）。本分支公开源码提交为 `299fb5681f5cfc1e5593fde99f0d8878e81ce1ad`。

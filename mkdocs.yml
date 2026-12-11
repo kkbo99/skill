@@ -73,6 +73,7 @@ nav:
   - 知识库: knowledge/index.md
   - 实验验收:
       - 报告索引: project/reports.md
+      - OpenRUA 比赛集成: SYS-INT-01.md
       - 无 CAD 位姿: POSE-SPEC-02.md
       - POSE 限定验收: evidence/review/pose46-acceptance.md
       - V0.4 A: V0.4_Phase_A.md

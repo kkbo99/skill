@@ -2,7 +2,7 @@
 
 ## 实际 · OpenRUA 到 Mock Control
 
-Source commit: `8dabcff53406b8c73d2a46ad7124640241183ad3`
+Source commit: `2ccce3d35fa667f9245a48268482e7b71a732d09`
 
 ```mermaid
 sequenceDiagram
@@ -13,7 +13,9 @@ sequenceDiagram
     participant C as Control / Runtime
     participant G as SafetyGateway / Mock
     U->>A: CLI 任务
-    A->>C: Unix socket _begin_task
+    A->>C: 只读 _mode
+    loop 每一轮任务
+    A->>C: _begin_task 绑定目标与新 task_id
     A->>W: stdio submit
     W->>L: 请求 + Registry schemas
     L-->>W: function_call
@@ -25,12 +27,13 @@ sequenceDiagram
     W->>L: function_call_output
     W-->>A: stdio 事件
     A->>C: Unix socket _verdict
-    C-->>A: placement / safety_stop
+    C-->>A: task_id / evidence_ids / placement / safety_stop
+    end
 ```
 
 ## 实际 · 独立 Fake Planning 探针
 
-Source commit: `8dabcff53406b8c73d2a46ad7124640241183ad3`
+Source commit: `2ccce3d35fa667f9245a48268482e7b71a732d09`
 
 ```mermaid
 sequenceDiagram
@@ -50,7 +53,7 @@ sequenceDiagram
 
 ## 实际 · B1 仿真链
 
-Source commit: `8dabcff53406b8c73d2a46ad7124640241183ad3`
+Source commit: `2ccce3d35fa667f9245a48268482e7b71a732d09`
 
 ```mermaid
 sequenceDiagram
@@ -75,7 +78,7 @@ sequenceDiagram
 
 ## 实际 · Runtime 操作的常规路径
 
-Source commit: `8dabcff53406b8c73d2a46ad7124640241183ad3`
+Source commit: `2ccce3d35fa667f9245a48268482e7b71a732d09`
 
 ```mermaid
 stateDiagram-v2

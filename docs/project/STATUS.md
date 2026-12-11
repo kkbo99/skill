@@ -1,5 +1,7 @@
 # 项目状态
 
+集成分支 SYS-INT-01 已将受控比赛仿真接入 OpenRUA，包含七轴双台方块与独立 O6 牛奶盒腕台。限定范围及当前 C1 失效条件见 [集成验收记录](../SYS-INT-01.md)。
+
 本页记录已经验证的技术能力与适用范围。开发任务的实时进度和验收状态见 [GitHub Issues](https://github.com/kkbo99/skill/issues)，协作流程见 [#1](https://github.com/kkbo99/skill/issues/1)，远程仿真部署见 [INF-01 #2](https://github.com/kkbo99/skill/issues/2)，工程工作台验收见 [ENG-001 #3](https://github.com/kkbo99/skill/issues/3)。
 
 本审查分支包含 P0–P3 软件基线、P4 机器人仿真专题和已完成的 V0.4 增量。架构来源见 [现有架构](../architecture/current.md)，发布范围见 [交接](HANDOFF.md)。
