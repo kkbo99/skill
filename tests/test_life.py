@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from dexdemo import competition_run
-from dexdemo.competition import CompetitionControl
+from dexdemo.competition import CompetitionControl, _CompetitionSession
 from dexdemo.life import MAX_FAILURES, MISSION, next_action
 from dexdemo.life_mock import LifeMock
 
@@ -57,7 +57,7 @@ def test_one_persistent_failure_leaves_the_rest_done_and_mission_unverified(mock
     steps, scene = play(session)
     assert steps[-1][0] == "VerifyMission" and not steps[-1][2]
     goals = session.call("VerifyMission", {})["data"]["goals"]
-    assert {name for name, ok in goals.items() if not ok} == missing
+    assert {name for name, row in goals.items() if row["status"] != "done"} == missing
     assert max(scene["failures"].values()) == MAX_FAILURES
 
 
@@ -132,9 +132,13 @@ def test_one_command_reports_the_control_verdict(tmp_path, capsys, extra, code):
     result = json.loads(next(tmp_path.glob("agent-mock-*/result.json")).read_text())
     assert result["all_tasks_verified"] is (code == 0) and result["mode"] == "mock"
     assert result["turns"][0]["reason_code"] == (None if code == 0 else "MissionIncomplete")
-    scene = json.loads(next(tmp_path.glob("competition-*/mission.json")).read_text())
-    assert scene["clean"] and scene["cloth"]["hung"]
-    assert "[mock]" in capsys.readouterr().out
+    turn = json.loads(next(tmp_path.glob("competition-*/mission.json")).read_text())
+    assert turn["progress"] == ("9/9" if code == 0 else "8/9")
+    assert turn["evidence_level"] == "flow_only_no_physics" and turn["placement_verified"] is None
+    if code:
+        row = turn["goals"]["bowl_1"]
+        assert row["status"] == "not_done" and row["last_failure"]["reason"] == "InjectedFault"
+    assert "流程模拟，无物理" in capsys.readouterr().out
 
 
 def test_mock_rules_match_the_c1_scene():
@@ -227,3 +231,131 @@ def test_preshape_keeps_the_validated_grip():
     assert started.positions[-1] == closure.positions[-1] and started.channels == closure.channels
     assert 0 < started.positions[0][0] < 1
     assert LifeC1.preshape(scene, "plate_1", closure) is closure
+
+
+@pytest.fixture
+def judged(tmp_path):
+    made = []
+
+    def make(*faults, goals=None):
+        made.append(_CompetitionSession(tmp_path / f"judged{len(made)}", "life-mock", faults))
+        arguments = {} if goals is None else {"goals": goals}
+        begun = made[-1].call("_begin_task", {"verdict_tool": {"name": "VerifyMission", "arguments": arguments}})
+        return made[-1], begun
+    yield make
+    for session in made:
+        session.close()
+
+
+def test_verdict_is_measured_now_and_not_remembered(judged):
+    session, _ = judged()
+    play(session.sim)
+    assert session.call("_verdict")["task_verified"]
+    for op in ("CheckReach", "MoveBase", "PickObject"):
+        assert session.call(op, {"instance": "bowl_1"})["ok"]
+    verdict = session.call("_verdict")
+    assert not verdict["task_verified"] and not verdict["evidence_ids"]
+    assert verdict["goals"]["bowl_1"]["status"] == verdict["goals"]["hand_empty"]["status"] == "not_done"
+
+
+def test_verdict_needs_no_request_from_the_agent_and_keeps_its_record(judged):
+    session, _ = judged()
+    scene = session.call("ObserveScene")["data"]["scene"]
+    while (step := next_action(scene))[0] != "VerifyMission":
+        scene = session.call(*step)["data"]["scene"]
+    verdict = session.call("_verdict")
+    assert verdict["task_verified"] and verdict["progress"] == "9/9"
+    record = json.loads((Path(session.sim.output) / verdict["record"]).read_text())
+    assert record["goals"] == verdict["goals"] and record["task_id"] == session.task_id
+
+
+def test_new_task_starts_without_old_failures(judged):
+    session, _ = judged("PickObject:bowl_1:2")
+    _, scene = play(session.sim)
+    assert scene["skipped"] == ["bowl_1"]
+    assert session.call("_begin_task")["ok"]
+    steps, scene = play(session.sim)
+    assert steps[-1] == ("VerifyMission", {}, True) and not scene["failures"] and not scene["skipped"]
+
+
+def test_task_goals_limit_both_the_work_and_the_verdict(judged):
+    session, begun = judged(goals=["bowl_1"])
+    assert begun["ok"]
+    steps, _ = play(session.sim)
+    assert [args["instance"] for name, args, _ in steps if name == "PickObject"] == ["bowl_1"]
+    verdict = session.call("_verdict")
+    assert verdict["task_verified"] and set(verdict["goals"]) == {"bowl_1", "hand_empty"}
+    # The agent cannot narrow its own goals.
+    assert session.call("VerifyMission", {"goals": ["hand_empty"]})["reason_code"] == "invalid_arguments"
+    for bad in ([], ["fly"], "bowl_1", [["bowl_1"]]):
+        assert judged(goals=bad)[1]["reason_code"] == "InvalidTaskVerifier"
+
+
+def test_uncertain_hand_keeps_what_was_achieved(judged):
+    session, _ = judged("PlaceObject:bowl_1:1:uncertain")
+    scene = session.call("ObserveScene")["data"]["scene"]
+    while scene["holding"] != "unknown":
+        scene = session.call(*next_action(scene))["data"]["scene"]
+    verdict = session.call("_verdict")
+    assert verdict["safety_stop"] and not verdict["task_verified"]
+    assert verdict["goals"]["plate_1"]["status"] == "done"
+    assert verdict["goals"]["hand_empty"]["status"] == "unknown"
+
+
+@pytest.fixture(scope="module")
+def c1(tmp_path_factory):
+    if not os.environ.get("DEXDEMO_WORKER_C_ROOT"):
+        pytest.skip("C1 scene not configured")
+    from dexdemo.simulation.life_c1 import LifeC1
+    session = LifeC1(tmp_path_factory.mktemp("c1"))
+    yield session
+    session.close()
+
+
+def carton_at(session, xyz, velocity=(0., 0., 0.)):
+    """Diagnostic teleport. It tests the judge and is never evidence of a placement."""
+    import mujoco as mj
+    m, d = session.model, session.data
+    mj.mj_resetDataKeyframe(m, d, m.key("home").id)
+    joint = m.joint(m.body_jntadr[m.body("milk_carton_1").id])
+    q, v = joint.qposadr[0], joint.dofadr[0]
+    d.qpos[q:q + 7] = [*xyz, 1., 0., 0., 0.]
+    d.qvel[v:v + 3] = velocity
+    mj.mj_forward(m, d)
+    return mj, m, d
+
+
+def test_c1_judge_requires_a_supported_still_and_released_item(c1):
+    import numpy as np
+    d, m = c1.data, c1.model
+    inside = d.site("dry_waste_bin_interior").xpos.copy()
+    carton_at(c1, inside, (0., 0., -2.))                       # falling through the bin
+    before = d.qpos.copy(), d.qvel.copy(), d.ctrl.copy(), d.time
+    state = c1.measure()
+    assert state["at"]["milk_carton_1"] == "table" and state["why"]["milk_carton_1"] == "Unsupported"
+    for old, new in zip(before, (d.qpos, d.qvel, d.ctrl, d.time)):
+        np.testing.assert_array_equal(old, new)                # judging leaves the timeline alone
+    carton_at(c1, d.body("right_hand_base_link").xpos.copy())  # in the hand
+    state = c1.measure()
+    assert state["why"]["milk_carton_1"] == "TouchedByRobot" and "milk_carton_1" in state["hand"]
+
+
+def test_c1_judge_accepts_an_item_that_really_settled(c1):
+    import numpy as np
+    inside = c1.data.site("dry_waste_bin_interior").xpos.copy()
+    mj, m, d = carton_at(c1, inside - [0., 0., .03])
+    seen = set()
+    for _ in range(4000):
+        mj.mj_step(m, d)
+        if _ % 100 == 0:
+            seen.add(c1.measure()["why"].get("milk_carton_1"))
+    assert c1.measure()["at"]["milk_carton_1"] == "dry_waste_bin", (seen, c1.measure()["why"])
+    c1.begin_mission(["milk_carton_1", "cloth_hung"])
+    verdict = c1.judge()
+    assert verdict["goals"]["milk_carton_1"]["status"] == "done"
+    assert verdict["goals"]["cloth_hung"] == {"status": "unknown", "observed": "NotMeasurable",
+                                              "last_failure": None}
+    assert not verdict["complete"]
+    record = json.loads((Path(c1.output) / verdict["record"]).read_text())
+    d.qpos[:], d.qvel[:] = record["snapshot"]["qpos"], record["snapshot"]["qvel"]
+    assert c1.judge()["goals"] == verdict["goals"]             # recomputed from the saved state

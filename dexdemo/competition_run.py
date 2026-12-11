@@ -82,19 +82,23 @@ def scripted_decider(missions):
     return choose
 
 
-def report(control):
-    """Save the measured mission state and show it after the run."""
-    scene = control.call("ObserveScene").get("data", {}).get("scene")
-    if scene is None:
-        print("任务状态不可用，仿真已停止或手中状态未知")
+LEVELS = {"flow_only_no_physics": "流程模拟，无物理", "simulation_physics": "物理仿真"}
+STATUS = {"done": "完成", "not_done": "未完成", "unknown": "无法判断"}
+
+
+def report(control, turn):
+    """Save the verdict of one task goal by goal and show it."""
+    if "goals" not in turn:
+        print("没有可用的裁决，仿真已停止")
         return
     (control.output / "mission.json").write_text(
-        json.dumps(scene, ensure_ascii=False, indent=2), encoding="utf-8")
-    done = [name for name, item in scene["items"].items() if item["at"] == item["goal"]]
-    print(f"[{control.mode}] 归位 {len(done)}/{len(scene['items'])}，"
-          f"擦桌 {'完成' if scene['clean'] else '未完成'}，"
-          f"挂布 {'完成' if scene['cloth']['hung'] else '未完成'}，"
-          f"未归位 {sorted(set(scene['items']) - set(done)) or '无'}，失败记录 {scene['failures'] or '无'}")
+        json.dumps(turn, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"[{LEVELS[turn['evidence_level']]}] 完成 {turn['progress']}")
+    for name, row in turn["goals"].items():
+        failed = row.get("last_failure")
+        notes = [row.get("observed"), failed and " ".join(
+            filter(None, (failed["skill"], failed["phase"], failed["reason"])))]
+        print(f"  {name}: {STATUS[row['status']]}" + "".join(f"，{note}" for note in notes if note))
 
 
 def main(argv=None):
@@ -104,12 +108,16 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--fail", action="append", default=[], metavar="SKILL:TARGET:COUNT[:uncertain]",
                         help="life-mock only: make a skill fail on a target, repeatable")
+    parser.add_argument("--goals", type=lambda text: text.split(","),
+                        help="life missions only: comma separated goals, by default all")
     args = parser.parse_args(argv)
     profiles = {MISSIONS[name].profile for name in args.missions}
     if len(profiles) != 1:
         parser.error("one run must use one physical layout")
     if args.fail and profiles != {"life-mock"}:
         parser.error("--fail requires life-mock")
+    if args.goals and not profiles <= {"life-mock", "life-c1"}:
+        parser.error("--goals requires a life mission")
     if args.driver == "astra" and not os.environ.get("OPENAI_API_KEY"):
         parser.error("Astra requires a configured Responses API credential")
     from dexdemo.competition import CompetitionControl
@@ -137,11 +145,13 @@ def main(argv=None):
                        DEXDEMO_MODEL="scripted-not-gpt", DEXDEMO_LLM_LABEL="scripted-not-gpt")
         resources.enter_context(patch.dict(os.environ, env))
         missions = [MISSIONS[name] for name in args.missions]
-        result = asyncio.run(run_task([m.prompt for m in missions], sock, args.output,
+        goals_note = "本次只需完成：" + "、".join(args.goals) + "。" if args.goals else ""
+        result = asyncio.run(run_task([m.prompt + goals_note for m in missions], sock, args.output,
                                       # One native lid attempt already takes many minutes.
                                       timeout_s=14400 if control.profile == "life-c1" else 1800,
                                       verdict_tool=[m.verifier for m in missions],
-                                      verdict_args=[dict(m.goal) for m in missions]))
+                                      verdict_args=[{"goals": args.goals} if args.goals else dict(m.goal)
+                                                    for m in missions]))
         manifest = {"driver": args.driver, "missions": args.missions, "profile": control.profile,
                     "agent_log": str(Path(result["log"]).resolve()), "catalog": "tools.json",
                     "inputs": {m: ("worker_c_rgbd_worker_b_sam_replay" if m == "spoon-observation"
@@ -151,7 +161,8 @@ def main(argv=None):
             json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         print(json.dumps(result, ensure_ascii=False, indent=2))
         if control.profile.startswith("life-"):
-            report(control)
+            for turn in result["turns"]:
+                report(control, turn)
         return 0 if result["all_tasks_verified"] else 1
 
 

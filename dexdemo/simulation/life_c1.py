@@ -37,6 +37,7 @@ def palm_goals(rig, entry):
 
 class LifeC1(LifeTools, C1ControlSession):
     mode = "simulation"
+    evidence_level = "simulation_physics"
     operations = moving_operations = MOTIONS
     mobile_base = True
     pace = 3.0        # the arm servo lags about 0.1 s, too much for the tracking gate at full speed
@@ -162,18 +163,60 @@ class LifeC1(LifeTools, C1ControlSession):
         """Hang the held cloth on its rack. The physical skill does not exist yet."""
         return outcome("SkillNotImplemented")
 
+    def begin_mission(self, goals=None):
+        super().begin_mission(goals)
+        self.parking.clear()
+        self.preshapes.clear()
+
+    def touched(self, d):
+        """Items and cloth in contact with any part of the robot, whatever the skills believe."""
+        m, names = self.model, set()
+        cloth = self.rules["cleaning_sequence"][0]["object"]
+        flex = mj.mj_name2id(m, mj.mjtObj.mjOBJ_FLEX, cloth)
+        for c in d.contact:
+            geoms = set(map(int, c.geom))
+            if geoms & self.base.geoms:
+                names.update(m.body(m.geom_bodyid[g]).name for g in geoms - {-1})
+                if flex in c.flex:
+                    names.add(cloth)
+        return sorted(names & {cloth, *self.rules["receiver_by_instance"]})
+
+    def unstored(self, d, instance, receiver, touched):
+        """Why an item does not count as stored, or None. Being inside the receiver is not enough."""
+        m, body = self.model, self.model.body(instance)
+        geoms = set(np.flatnonzero((m.geom_bodyid == body.id) & (m.geom_contype != 0)))
+        if instance in touched:
+            return "TouchedByRobot"
+        if not fits_inside(m, d, m.site(receiver + "_interior").id, geoms):
+            return "OutsideReceiver"
+        floor, support, wrench = m.geom(receiver + "_floor").id, 0.0, np.zeros(6)
+        for i, c in enumerate(d.contact):
+            if floor in c.geom and geoms.intersection(map(int, c.geom)):
+                mj.mj_contactForce(m, d, i, wrench)
+                support += wrench[0]
+        if support < 0.01:
+            return "Unsupported"
+        start = m.body_dofadr[body.id]
+        if np.linalg.norm(d.qvel[start : start + 6]) > 0.01:
+            return "Moving"
+        return None
+
     def measure(self):
-        m, d = self.model, self.data
-        at = {}
-        for name, receiver in self.rules["receiver_by_instance"].items():
-            geoms = set(np.flatnonzero((m.geom_bodyid == m.body(name).id) & (m.geom_contype != 0)))
-            inside = fits_inside(m, d, m.site(receiver + "_interior").id, geoms)
-            at[name] = ("hand" if self.held and self.held[0] == name else
-                        receiver if inside else "table")
+        m, d = self.model, copy(self.data)
+        mj.mj_forward(m, d)                   # on a copy, so measuring never changes the timeline
+        touched = self.touched(d)
+        goals = self.rules["receiver_by_instance"]
+        why = {name: self.unstored(d, name, goal, touched) for name, goal in goals.items()}
+        at = {name: goal if why[name] is None else "hand" if name in touched else "table"
+              for name, goal in goals.items()}
+        why = {name: reason for name, reason in why.items() if reason}
+        why["cloth_hung"] = "NotMeasurable"   # no detector yet, so never reported as done or failed
+        if touched:
+            why["hand_empty"] = "Touching " + ", ".join(touched)
         lids = {}
         for receiver, name in self.rules["bin_lid_joints"].items():
             joint = m.joint(name)
             lids[receiver] = bool(receiver in self.verified_open and
                                   joint.range[1] - d.qpos[joint.qposadr[0]] <= np.deg2rad(5))
-        return dict(at=at, lids=lids, cloth_hung=False,
+        return dict(at=at, lids=lids, cloth_hung=None, hand=touched, why=why,
                     clean=bool(self.cleaning.collected(d).all() and self.cleaning.debris_at_rest(d)))

@@ -12,7 +12,9 @@ python -m dexdemo.competition_run life-mock --driver scripted --output logs/life
 DEXDEMO_WORKER_C_ROOT=/path/to/c1 python -m dexdemo.competition_run life-c1 --driver scripted --output logs/life-c1
 ```
 
-`--fail 技能:目标:次数[:uncertain]` 仅用于 Mock，可重复。`uncertain` 让手中状态变为未知。擦桌与挂布的目标写技能名。全部目标达成时退出码为 0，否则为 1。运行目录的 `mission.json` 保存最终场景状态。
+`--fail 技能:目标:次数[:uncertain]` 仅用于 Mock，可重复。`uncertain` 让手中状态变为未知。擦桌与挂布的目标写技能名。全部目标达成时退出码为 0，否则为 1。运行目录的 `mission.json` 保存最终裁决。
+
+`--goals bowl_1,plate_1` 只要求完成列出的目标，省略时为全部。可选项为各物品、`table_clean` 和 `cloth_hung`，`hand_empty` 始终包含。`--goals` 只改变目标，C1 的擦桌仍要求全部物品先归位。
 
 ## 技能与后端
 
@@ -51,6 +53,19 @@ DEXDEMO_WORKER_C_ROOT=/path/to/c1 python -m dexdemo.competition_run life-c1 --dr
 - 抹布的 `CheckReach` 不做计算，由后续技能报告缺失。
 - 持物后的放置沿用当前底座，未做重新选位；持物移动和放置均未验证。
 - 整任务的 C1 运行尚未跑通，开盖是已知的耗时环节。
+
+## 裁决
+
+裁决由 Control 给出，不使用大模型或视觉。C1 读取 MuJoCo 真值（位置、接触力、速度），因此裁决不受感知误差影响，也不能代表真机上的识别能力。
+
+- **当场测量**：每次查询都重新测量，不沿用之前的 `VerifyMission` 结果，Agent 没有调用它也会得到裁决。
+- **归位标准**：物品在容器内、由容器底面支撑、速度不超过 0.01，且没有接触机器人。未满足时给出 `OutsideReceiver`、`Unsupported`、`Moving` 或 `TouchedByRobot`。
+- **手空标准**：根据接触判断，不读取技能自己记录的持物状态。
+- **逐项结果**：每个目标为完成、未完成或无法判断，附观测原因和最近一次失败的技能、阶段与原因。无法判断不算完成。
+- **目标固定**：任务开始时由调用方给出，Agent 不能修改。新任务会清空之前的失败与跳过记录。
+- **可复算**：每次裁决在 `verdicts/` 保存测量结果和当时的完整物理状态。
+
+已知限制：挂布没有检测方法，C1 的 `cloth_hung` 固定为无法判断，因此包含它的任务不会通过。仿真被强制停止后，逐项结果不可用。C1 在手中状态未知时仍会结束任务。以上只适用于 `life-mock` 和 `life-c1`，其他任务仍按原有方式裁决。
 
 ## 证据等级
 

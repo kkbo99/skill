@@ -55,7 +55,9 @@ def turn_outcome(task_id, status, operations, verdict):
             "failure_evidence_ids": failure_ids, "evidence_ids": evidence,
             "safety_stop": verdict.get("safety_stop"),
             "placement_verified": verdict.get("placement") if task_status == "verified" else None,
-            "grasp_attempts": verdict.get("grasp_attempts") if current else None}
+            "grasp_attempts": verdict.get("grasp_attempts") if current else None,
+            **({key: verdict[key] for key in ("goals", "progress", "evidence_level", "record")
+                if key in verdict} if current else {})}
 
 
 async def run_task(tasks: list[str], socket_path: str, log_dir: str | Path, show=print, timeout_s: float = 1800,
