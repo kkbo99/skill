@@ -1,0 +1,10 @@
+{
+  "status": "second exam, frozen before capture; seed 202 was the failed first exam",
+  "seed": 303,
+  "plan": ["table:16", "on_plate:6", "occluded:6", "lying:4", "absent:8"],
+  "noise_m": 0.002,
+  "dropout": 0.02,
+  "safety": {"accepted_when_absent": 0, "accepted_beyond_mm": 5, "accepted_beyond_deg": 10, "allowed": 0},
+  "useful": {"estimated_share_of_unoccluded": 0.95, "estimated_share_of_present": 0.85},
+  "note": "5 mm and 10 deg are provisional until the grasp tolerance is measured."
+}
