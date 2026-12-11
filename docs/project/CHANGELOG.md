@@ -1,5 +1,9 @@
 # 工程变更记录
 
+## 2026-12-11 · LIFE-00
+
+新增生活任务编排、Mock 后端与 C1 后端入口，归位判定补充球、胶囊和网格形状。增加到达性判断与仿真移动底座，牛奶盒在 C1 中移动后抓取通过。见 [生活任务框架](../LIFE-00.md) 和 [#29](https://github.com/kkbo99/skill/issues/29)。
+
 ## 2026-12-11 · SYS-INT-01
 
 源码 `2ccce3d` 接入 Worker A 工具箱、Worker B 双视角证据消费与 Worker C 持续仿真。OpenRUA 新增逐轮任务裁决，Mock-only MCP 在开始任务前检查模式。注册清单、失败证据与运行方式见 [集成记录](../SYS-INT-01.md) 和 [#56](https://github.com/kkbo99/skill/issues/56)。

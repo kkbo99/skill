@@ -74,6 +74,7 @@ nav:
   - 实验验收:
       - 报告索引: project/reports.md
       - OpenRUA 比赛集成: SYS-INT-01.md
+      - 生活任务框架: LIFE-00.md
       - 无 CAD 位姿: POSE-SPEC-02.md
       - POSE 限定验收: evidence/review/pose46-acceptance.md
       - V0.4 A: V0.4_Phase_A.md

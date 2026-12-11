@@ -1,6 +1,6 @@
 # Training-Free 灵巧手工具操作框架 · V0.4 仿真基线
 
-[OpenRUA 比赛仿真入口与验收范围](docs/SYS-INT-01.md)
+[生活任务框架](docs/LIFE-00.md) · [OpenRUA 比赛仿真入口与验收范围](docs/SYS-INT-01.md)
 
 [工程工作台](docs/index.md) · [项目状态](docs/project/STATUS.md) · [交接](docs/project/HANDOFF.md) · [架构和数据流](docs/architecture/current.md) · [模块索引](docs/architecture/module-registry.md) · [实验与验收](docs/project/reports.md)
 
