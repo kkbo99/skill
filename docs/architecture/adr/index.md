@@ -12,3 +12,4 @@ Accepted 条目继承历史规范里已确认的决策范围。Proposed 条目�
 - [ADR-W08 · 远程部署与隔离](08-remote-deployment.md) · Proposed（生产部署方案）
 
 - [09 版本化任务与规划契约](09-task-contract.md)
+- [10 运动类型未知的实例与观测模型](10-observed-object-model.md) · Proposed

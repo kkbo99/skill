@@ -5,7 +5,7 @@ from typing import Protocol
 
 import numpy as np
 
-from dexdemo.core.task_spec import AffordanceRegion
+from dexdemo.core.task_spec import AffordanceRegion, PlanRequest
 
 from .reconstruction import EMPTY, digest
 from .rgbd import array_digest, observation_digest
@@ -43,10 +43,83 @@ class AffordanceBinding:
 
 
 @dataclass(frozen=True)
+class PlanAffordanceFrame:
+    """Measured object/part frame supplied by the trusted AFF/acquisition provider."""
+    request: PlanRequest
+    pose_stamp_ns: int
+    transform_source: str
+    part_revision: int | None
+
+
+@dataclass(frozen=True)
 class AffordancePublication:
     binding: AffordanceBinding
     affordance: AffordanceRegion
     margin_m: float
+    frame: PlanAffordanceFrame | None = None
+
+    @classmethod
+    def from_plan_request(cls, binding, request, *, margin_m, pose_stamp_ns, transform_source,
+                          part_revision=None):
+        """Select the actual ARCH-01 region and verify its measured transform before publishing."""
+        request = PlanRequest.model_validate(request.model_dump(mode="json"))
+        regions = [r for r in request.affordances if r.region == binding.region_id]
+        if len(regions) != 1:
+            raise ValueError("unique_plan_affordance_required")
+        frame = PlanAffordanceFrame(request, pose_stamp_ns, transform_source, part_revision)
+        publication = cls(binding, regions[0], margin_m, frame)
+        publication.in_base()
+        return publication
+
+    def in_base(self):
+        """Return the physical base-frame points/normals, task ROI and transform provenance."""
+        from .active_perception import TaskRegion
+
+        aff = AffordanceRegion.model_validate(self.affordance.model_dump(mode="json"))
+        binding = self.binding
+        observation = binding.observation
+        trace = None
+        if self.frame is not None:
+            from scipy.spatial.transform import Rotation
+
+            frame = self.frame
+            request = PlanRequest.model_validate(frame.request.model_dump(mode="json"))
+            state = request.target
+            pose = state.pose
+            matches = [r for r in request.affordances if r.region == binding.region_id]
+            if (matches != [aff] or aff.action != request.task.action
+                    or digest(request.task.model_dump(mode="json")) != binding.task_digest
+                    or request.scene_version != observation.scene_version
+                    or (state.instance, state.revision, state.geometry_version) != (
+                        binding.instance, binding.revision, binding.geometry_version)):
+                raise ValueError("plan_affordance_binding_mismatch")
+            if state.source != "observed" or pose is None:
+                raise ValueError("measured_object_or_part_pose_required")
+            if (pose.parent, pose.child) != (observation.base, aff.frame):
+                raise ValueError("affordance_transform_frame_mismatch")
+            if (type(frame.pose_stamp_ns) is not int or frame.pose_stamp_ns != observation.times_ns[1]
+                    or state.observed_at_s != frame.pose_stamp_ns / 1e9):
+                raise ValueError("affordance_transform_time_mismatch")
+            if not isinstance(frame.transform_source, str) or not frame.transform_source.strip():
+                raise ValueError("affordance_transform_provenance_required")
+            if ((state.part is None and frame.part_revision is not None)
+                    or (state.part is not None and (
+                        type(frame.part_revision) is not int or frame.part_revision < 0))):
+                raise ValueError("affordance_part_revision_mismatch")
+            if not aff.points_m:
+                raise ValueError("measured_affordance_points_required")
+            rotation = Rotation.from_quat(pose.xyzw)
+            points = rotation.apply(aff.points_m) + pose.xyz_m
+            normals = rotation.apply(aff.normals)
+            trace = dict(from_frame=aff.frame, to_frame=observation.base, unit="m", clock=observation.clock,
+                         pose_stamp_ns=frame.pose_stamp_ns, transform_source=frame.transform_source,
+                         pose=pose.model_dump(mode="json"), part=state.part, part_revision=frame.part_revision,
+                         plan_binding=request.binding(), input_affordance=aff.model_dump(mode="json"),
+                         observation=asdict(observation))
+            aff = aff.model_copy(update=dict(frame=observation.base, points_m=points.tolist(),
+                                             normals=normals.tolist()))
+        region = TaskRegion.from_affordance(aff, base=observation.base, margin_m=self.margin_m)
+        return aff, region, trace
 
 
 @dataclass(frozen=True)
@@ -76,6 +149,7 @@ class VerifiedSemanticEvidence:
     sigma_m: float
     affordance: AffordanceRegion
     version: str
+    affordance_frame: dict | None = None
 
 
 def _observations(graph, session):
@@ -106,8 +180,6 @@ def _observations(graph, session):
 
 
 def _affordance(provider, graph, node, observations, region, task_digest):
-    from .active_perception import TaskRegion
-
     for admission, _, observation in observations:
         if admission.graph is not graph or admission.node is not node:
             continue
@@ -119,12 +191,14 @@ def _affordance(provider, graph, node, observations, region, task_digest):
         if not isinstance(publication.affordance, AffordanceRegion):
             continue
         try:
-            affordance = AffordanceRegion.model_validate(publication.affordance.model_dump(mode="json"))
-            expected = TaskRegion.from_affordance(affordance, base=graph.base, margin_m=publication.margin_m)
+            affordance, expected, trace = publication.in_base()
+            if trace and (publication.frame.request.target.kind != node.state.kind
+                          or trace["part"] != getattr(node.state, "part", None)):
+                continue
         except (TypeError, ValueError):
             continue
         if expected == region:
-            return binding, affordance, float(publication.margin_m)
+            return binding, affordance, float(publication.margin_m), trace
     raise ValueError("task_region_provenance_unavailable")
 
 
@@ -189,10 +263,16 @@ def verify_semantic_evidence(graph, session, region) -> VerifiedSemanticEvidence
     if not any(admission.graph is graph and admission.node is node for admission, _, _ in observations):
         raise ValueError("current_scene_observation_required")
     session_version = session.evidence_version()
-    binding, affordance, margin = _affordance(provider, graph, node, observations, region, digest(task))
+    task_digest = digest(task)
+    published = _affordance(provider, graph, node, observations, region, task_digest)
     sigma, calibrations = _uncertainty(provider, observations, region)
+    if published != _affordance(provider, graph, node, observations, region, task_digest):
+        raise ValueError("affordance_publication_superseded")
+    binding, affordance, margin, trace = published
     if not graph.is_current or session_version != session.evidence_version():
         raise ValueError("semantic_evidence_binding_changed")
     version = digest("active-semantic-evidence-1", session_version, asdict(binding),
                      affordance.model_dump(mode="json"), margin, calibrations, sigma)
-    return VerifiedSemanticEvidence(sigma, affordance, version)
+    if trace is not None:
+        version = digest("active-semantic-affordance-frame-1", version, trace)
+    return VerifiedSemanticEvidence(sigma, affordance, version, trace)

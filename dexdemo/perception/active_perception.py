@@ -9,7 +9,7 @@ from dexdemo.core.task_spec import AffordanceRegion
 from .active_sufficiency import fixture_surface, semantic_surface
 from .occupancy import ray_keys
 from .reconstruction import digest, support
-from .scene_geometry import planning_states
+from .scene_geometry import observed_states
 
 
 STRATEGIES = {"generic", "occlusion", "task", "uncertainty"}
@@ -179,7 +179,7 @@ class ObservationRequest:
             graph = session._scene_owner.current_frame if session._scene_owner is not None else None
             if graph is None:
                 raise ValueError("observation_request_binding_changed")
-            states = planning_states(graph, occupancy=atlas, occupancy_version=self.occupancy_version, now_ns=now_ns)
+            states = observed_states(graph, occupancy=atlas, occupancy_version=self.occupancy_version, now_ns=now_ns)
             if (not any(state.instance == session.instance for state in states)
                     or verify_semantic_evidence(graph, session, self.region).version != self.semantic_evidence_version):
                 raise ValueError("observation_request_binding_changed")
@@ -327,7 +327,7 @@ def assess(session, atlas, occupancy_version, region, candidates, *, now_ns, obs
         if graph is None:
             return Assessment("invalidated", ("live_scene_required",))
         try:
-            states = planning_states(graph, occupancy=atlas, occupancy_version=occupancy_version, now_ns=now_ns)
+            states = observed_states(graph, occupancy=atlas, occupancy_version=occupancy_version, now_ns=now_ns)
         except ValueError as error:
             return Assessment("invalidated", (str(error),))
         if not any(state.instance == session.instance for state in states):

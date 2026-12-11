@@ -74,3 +74,34 @@ extern "C" int dex_pose_pcl_fit(const float* xyz, int n, int kind, double tolera
         return -1;
     }
 }
+
+// OrganizedEdgeBase uses optical-axis depth, an eight-neighbour comparison,
+// and a threshold proportional to the current pixel's absolute depth.
+#include <pcl/features/organized_edge_detection.h>
+
+extern "C" int dex_pcl_organized_edges(const float* xyz, int width, int height,
+                                        float relative_step, unsigned* bits) {
+    if (!xyz || !bits || width < 2 || height < 2 ||
+        width > std::numeric_limits<int>::max() / height ||
+        !std::isfinite(relative_step) || relative_step <= 0)
+        return -1;
+    try {
+        auto cloud = pcl::make_shared<Cloud>(width, height);
+        cloud->is_dense = false;
+        for (int i = 0; i < width * height; ++i)
+            (*cloud)[i] = Point(xyz[3LL*i], xyz[3LL*i+1], xyz[3LL*i+2]);
+        pcl::OrganizedEdgeBase<Point, pcl::Label> estimator;
+        estimator.setInputCloud(cloud);
+        estimator.setDepthDisconThreshold(relative_step);
+        pcl::PointCloud<pcl::Label> labels;
+        std::vector<pcl::PointIndices> indices;
+        estimator.compute(labels, indices);
+        if (labels.size() != cloud->size())
+            return -1;
+        for (std::size_t i = 0; i < labels.size(); ++i)
+            bits[i] = labels[i].label;
+        return 0;
+    } catch (...) {
+        return -1;
+    }
+}

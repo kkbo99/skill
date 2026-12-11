@@ -33,3 +33,7 @@ CPU 场景几何增量完成双视角关联、任务体素、ObjectState 边界�
 ## POSE-SPEC-02
 
 研究基线 `7524a04` 的刚体几何算法和位姿证据基础设施获限定验收。八组历史和整改矩阵、公开分支复算边界及对接事项见 [签收记录](../evidence/review/pose46-acceptance.md)。OBJ/AFF、Worker A 与 Worker C 联调在 [#47](https://github.com/kkbo99/skill/issues/47) 跟踪。
+
+## OBJ-SPEC-01
+
+[#50](https://github.com/kkbo99/skill/issues/50) 的 [阶段研究记录与可运行复算命令](../evidence/review/obj50.md) 覆盖未知运动类型、表面与部件旁表、AFF 坐标适配、原生边界对照及冻结 C1 诊断。正式表面资格及柔性自由边仍待独立验证。Worker A/C 对接见 [#47](https://github.com/kkbo99/skill/issues/47)。

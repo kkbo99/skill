@@ -23,3 +23,12 @@ Use the project's Python environment with NumPy and pytest for the last two comm
 | boundary | BoundaryEstimation | empty, indices identify boundary samples |
 
 Cylinder and boundary normals use up to 16 nearest neighbors. Cylinder hypotheses use estimated normals, and its scoring sets normal-distance weight to zero. For sample consensus, tolerance is a metric inlier threshold. Boundary estimation instead uses it as the metric neighborhood radius with PCL's default angular gap threshold (π/2). Estimates may be empty or geometrically degenerate. The consumer independently validates metric residual, direction observability and support.
+
+The optional OBJ-SPEC-01 diagnostic uses the same build and exports
+`dex_pcl_organized_edges` for PCL 1.15.1 OrganizedEdgeBase. Rebuild the
+bridge for this symbol. The Python adapter supplies an H×W optical-frame
+XYZ cloud with NaN for invalid or out-of-range depth. Raw bit labels are
+1 for NaN boundary, 2 for occluding, 4 for occluded, and 0 for no label.
+The pinned implementation skips the outermost image ring, compares eight
+neighbors, searches across missing samples, and scales the relative step
+by absolute optical depth. These labels describe local image geometry.

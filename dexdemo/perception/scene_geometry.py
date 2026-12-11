@@ -4,12 +4,14 @@ from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from itertools import combinations
 import json
+import re
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy.spatial import cKDTree
 
-from dexdemo.core.task_spec import ObjectState, TaskSpec
+from dexdemo.core.task_spec import ObjectState, TaskSpec, UnknownMotionState
 from .geometry import (
     DEFAULT_DEPTH_RANGE, DepthRange, FusionResult, MetricDepthError, Surface, TaskReconstruction, reconstruct,
 )
@@ -113,9 +115,15 @@ class ViewEvidence:
 
 
 @dataclass(frozen=True)
+class MotionHypothesis:
+    kind: str
+    evidence: str
+
+
+@dataclass(frozen=True)
 class SceneNode:
     label: str
-    state: ObjectState
+    state: ObjectState | UnknownMotionState
     status: str
     views: tuple[str, ...]
     view_ids: tuple[str, ...]
@@ -123,6 +131,7 @@ class SceneNode:
     task_xyz_m: np.ndarray
     fusion_rejection: str | None
     view_evidence: tuple[ViewEvidence, ...] = ()
+    motion_hypothesis: MotionHypothesis | None = None
 
 
 @dataclass(frozen=True)
@@ -225,9 +234,10 @@ class SceneGeometry:
         self.task = task
         self._task_content = task.model_dump(mode="json")
         self._active_evidence = active_evidence
-        self.kinds = dict(kinds)
+        self.kinds = MappingProxyType(dict(kinds))
         for label, kind in self.kinds.items():
-            ObjectState(instance=label, kind=kind, source="unknown", revision=0)
+            if kind != "unknown":
+                ObjectState(instance=label, kind=kind, source="unknown", revision=0)
         self.source = source
         self.stationary_scene = stationary_scene
         self.surface_backend = surface_backend
@@ -290,6 +300,23 @@ class SceneGeometry:
             raise ValueError("selection must match a visible task subject and revision")
         self.selected_targets.add(instance)
 
+    def revise_motion_hypothesis(self, instance, *, revision, kind, evidence):
+        """Replace or withdraw a per-instance hypothesis and supersede all older bindings."""
+        frame = self.current_frame
+        node = self.tracks.get(instance)
+        if (frame is None or node is None or node.status != "visible" or type(revision) is not int
+                or node.state.revision != revision):
+            raise ValueError("stale_motion_hypothesis")
+        if kind not in ("unknown", "rigid", "revolute", "prismatic", "compliant") or not (
+                isinstance(evidence, str) and re.fullmatch(r"[0-9a-f]{64}", evidence)):
+            raise ValueError("invalid_motion_hypothesis")
+        state = UnknownMotionState(instance=instance, revision=revision + 1,
+                                   geometry_version=node.state.geometry_version, observed_at_s=node.state.observed_at_s)
+        revised = replace(node, state=state, motion_hypothesis=MotionHypothesis(kind, evidence))
+        self.tracks[instance] = revised
+        self.current_frame = replace(frame, nodes=tuple(revised if n is node else n for n in frame.nodes))
+        return self.current_frame
+
     def _extract(self, frame, observations, rejections):
         if len({candidate.local_id for candidate in observations}) != len(observations):
             raise ValueError("duplicate local instance ID")
@@ -301,24 +328,21 @@ class SceneGeometry:
             reason = None
             if not instance.label.strip() or not instance.local_id.strip():
                 raise ValueError("mask requires label and local identity")
-            if instance.label not in self.kinds:
-                reason = "undeclared_kind"
-            else:
-                try:
-                    mask = np.array(instance.mask, copy=True)
-                    mask.flags.writeable = False
-                    raw = reconstruct(frame, mask, depth_range=bounds)
-                    if raw.valid_fraction < .3 or len(raw.xyz_m) < 8:
+            try:
+                mask = np.array(instance.mask, copy=True)
+                mask.flags.writeable = False
+                raw = reconstruct(frame, mask, depth_range=bounds)
+                if raw.valid_fraction < .3 or len(raw.xyz_m) < 8:
+                    reason = "insufficient_depth"
+                else:
+                    supported = (filter_surface(raw) if self.surface_backend is None else
+                                 self.surface_backend(frame, mask, **backend_options))
+                    if supported.valid_fraction < .3:
                         reason = "insufficient_depth"
-                    else:
-                        supported = (filter_surface(raw) if self.surface_backend is None else
-                                     self.surface_backend(frame, mask, **backend_options))
-                        if supported.valid_fraction < .3:
-                            reason = "insufficient_depth"
-                        elif len(supported.xyz_m) < 8:
-                            reason = "isolated_depth"
-                except MetricDepthError:
-                    reason = "outside_metric_depth"
+                    elif len(supported.xyz_m) < 8:
+                        reason = "isolated_depth"
+            except MetricDepthError:
+                reason = "outside_metric_depth"
             if reason:
                 rejections.append(dict(reason=reason, camera=frame.camera, local_id=instance.local_id))
             else:
@@ -387,12 +411,16 @@ class SceneGeometry:
                 result = FusionResult(EMPTY, "ambiguous_task_target")
             else:
                 result = self.fusion.integrate(replace(cluster.surface, stamp_ns=stamp), identity)
-            state = ObjectState(instance=identity, kind=self.kinds[cluster.label], source="unknown",
-                                revision=0 if prior_node is None else prior_node.state.revision + 1,
-                                geometry_version=geometry_version(cluster.surface, result.xyz_m),
-                                observed_at_s=cluster.surface.stamp_ns / 1e9)
+            hypothesis = prior_node.motion_hypothesis if prior_node is not None else None
+            kind = self.kinds.get(cluster.label, "unknown") if hypothesis is None else "unknown"
+            state_type = UnknownMotionState if kind == "unknown" else ObjectState
+            state = state_type(instance=identity, kind=kind, source="unknown",
+                               revision=0 if prior_node is None else prior_node.state.revision + 1,
+                               geometry_version=geometry_version(cluster.surface, result.xyz_m),
+                               observed_at_s=cluster.surface.stamp_ns / 1e9)
             current[identity] = SceneNode(cluster.label, state, "visible", cluster.views,
-                                          cluster.view_ids, cluster.surface, result.xyz_m, result.reason, cluster.view_evidence)
+                                          cluster.view_ids, cluster.surface, result.xyz_m, result.reason,
+                                          cluster.view_evidence, hypothesis)
         for identity, old in self.tracks.items():
             if identity not in current and old.status != "stale":
                 status = "stale" if stamp - old.observed.stamp_ns > self.max_age_ns else "unseen"
@@ -410,8 +438,8 @@ class SceneGeometry:
         return self.current_frame
 
 
-def planning_states(frame: SceneFrame, *, occupancy=None, occupancy_version=None,
-                    now_ns: int | None = None) -> tuple[ObjectState, ...]:
+def observed_states(frame: SceneFrame, *, occupancy=None, occupancy_version=None,
+                    now_ns: int | None = None) -> tuple[ObjectState | UnknownMotionState, ...]:
     """Export only live perception candidates; the caller still needs Control authorization."""
     if frame.source != "semantic_prediction":
         raise ValueError("fixture geometry is for diagnostics only")
@@ -444,3 +472,10 @@ def planning_states(frame: SceneFrame, *, occupancy=None, occupancy_version=None
     if not frame.is_current or occupancy.current is not snapshot:
         raise ValueError("planning_evidence_superseded")
     return tuple(candidates)
+
+
+def planning_states(frame: SceneFrame, *, occupancy=None, occupancy_version=None,
+                    now_ns: int | None = None) -> tuple[ObjectState, ...]:
+    """ARCH-01 1.0 discovery includes only instances with a supported model kind."""
+    states = observed_states(frame, occupancy=occupancy, occupancy_version=occupancy_version, now_ns=now_ns)
+    return tuple(state for state in states if isinstance(state, ObjectState))

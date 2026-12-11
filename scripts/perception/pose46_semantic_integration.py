@@ -137,9 +137,9 @@ class StaticExportEvidence:
     def affordance(self, binding):
         return self.regions.get(binding)
 
-    def register(self, graph, node, frame, view, observation_id, affordance, margin):
+    def register_calibration(self, frame, view, observation_id):
         from dexdemo.perception.active_evidence import (
-            AffordanceBinding, AffordancePublication, CalibratedObservation, ObservationBinding,
+            CalibratedObservation, ObservationBinding,
         )
         from dexdemo.perception.reconstruction import digest
         from dexdemo.perception.rgbd import observation_digest
@@ -164,6 +164,13 @@ class StaticExportEvidence:
                            np.zeros((3, 3)), np.zeros((3, 3)))
         self.calibrations[binding] = CalibratedObservation(binding, "worker-c-render-quantization-v1",
                                                            self.version, model)
+        return binding
+
+    def register(self, graph, node, frame, view, observation_id, affordance, margin):
+        from dexdemo.perception.active_evidence import AffordanceBinding, AffordancePublication
+        from dexdemo.perception.reconstruction import digest
+
+        binding = self.register_calibration(frame, view, observation_id)
         claim = AffordanceBinding(digest(graph._owner.task.model_dump(mode="json")), graph.stamp_ns,
                                   node.state.instance, node.state.revision, node.state.geometry_version,
                                   affordance.region, binding)
