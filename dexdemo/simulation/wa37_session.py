@@ -10,7 +10,7 @@ import tempfile
 import mujoco as mj
 import numpy as np
 
-from dexdemo.planning.arm_grasp import ArmIK
+from dexdemo.planning.arm_ik import ArmIK
 from dexdemo.planning.wa37_c1_tasks import competition_tasks
 from dexdemo.planning.wa37_grasp import checked_entry, index_data, wrist_inputs
 from dexdemo.planning.wa37_landing import receiver_goals
@@ -43,6 +43,8 @@ class SimulationStop:
 
 class SimulationToolbox(Toolbox):
     mode = "simulation"
+    mobile_base = False
+    pace = 1.0
     operations = moving_operations = frozenset(
         {"OpenLid", "PickObject", "PlaceObject", "WipeSurface"}
     )
@@ -53,7 +55,9 @@ class SimulationToolbox(Toolbox):
         self.output = Path(tempfile.mkdtemp(prefix="session-", dir=self.output))
         self.scene = Path(os.environ["DEXDEMO_WORKER_C_ROOT"]) / "generated/scene.xml"
         self.rules = competition_tasks()
-        self.model = competition_model(self.scene, self.rules["scene_sha256"])
+        self.model = competition_model(
+            self.scene, self.rules["scene_sha256"], self.mobile_base
+        )
         arm_drives = {self.model.actuator(f"right_j{i}").id for i in range(1, 8)}
         hand_drives = [
             i
@@ -162,6 +166,10 @@ class SimulationToolbox(Toolbox):
             "IncompleteLidOpening" if reason == "PrefixEnded" else reason, **dynamics
         )
 
+    def preshape(self, instance, closure):
+        """The finger motion for a pick. A scene may start it partly closed to clear neighbours."""
+        return closure
+
     def pick_object(self, *, instance, grasp_id=None):
         """Plan rigid C1 grasps or lift-verify a cloth pinch already present at the fingers."""
         diagnostic = dict(ik_seeds=0, pregrasp_ik=0)
@@ -198,7 +206,10 @@ class SimulationToolbox(Toolbox):
             rig = CompetitionRig(
                 entry["asset_ref"], receiver, hand, live=(self.model, self.data)
             )
-            plan = plan_grasp(rig, entry, closure, diagnostic, "cpu", pickup_only=True)
+            closure = self.preshape(instance, closure)
+            plan = plan_grasp(
+                rig, entry, closure, diagnostic, "cpu", pickup_only=True, pace=self.pace
+            )
             control = copy(rig)
             control.data = copy(self.data)
             negative = trial(
@@ -267,7 +278,7 @@ class SimulationToolbox(Toolbox):
 
         plan["palm_target"] = transform(rig.palm)
         relative = np.linalg.solve(transform(rig.tool), plan["palm_target"])
-        ik = ArmIK(self.model, rig.limits, rig.palm, qpos=rig.arm_q, dofs=rig.arm_dofs)
+        ik = ArmIK(self.model, rig.limits, rig.palm, qpos=rig.arm_q, dofs=rig.arm_dofs, state=d.qpos)
         diag = {"rejections": []}
         for target, offset, rotation in receiver_goals(rig, relative, ik, None, diag):
             plan.update(

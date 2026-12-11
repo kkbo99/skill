@@ -10,7 +10,7 @@ from dexdemo.simulation.grasp_validation import bottom_height
 
 
 def receiver_envelope(m, data, interior, object_geoms):
-    # Exact axis support for each C1 box, cylinder and ellipsoid in site coordinates.
+    # Exact axis support of each collision shape in site coordinates.
     axes = data.site_xmat[interior].reshape(3, 3)
     lower, upper = np.full(3, np.inf), np.full(3, -np.inf)
     for g in object_geoms:
@@ -24,6 +24,17 @@ def receiver_envelope(m, data, interior, object_geoms):
             extent = np.linalg.norm(r[:, :2], axis=1) * size[0] + abs(r[:, 2]) * size[1]
         elif k == mj.mjtGeom.mjGEOM_ELLIPSOID:
             extent = np.linalg.norm(r * size, axis=1)
+        elif k == mj.mjtGeom.mjGEOM_SPHERE:
+            extent = np.full(3, size[0])
+        elif k == mj.mjtGeom.mjGEOM_CAPSULE:
+            extent = abs(r[:, 2]) * size[1] + size[0]
+        elif k == mj.mjtGeom.mjGEOM_MESH:
+            mesh = m.geom_dataid[g]
+            start, count = m.mesh_vertadr[mesh], m.mesh_vertnum[mesh]
+            points = local + m.mesh_vert[start : start + count] @ r.T
+            lower = np.minimum(lower, points.min(axis=0))
+            upper = np.maximum(upper, points.max(axis=0))
+            continue
         else:
             raise ValueError("UnsupportedDishGeometry")
         lower, upper = (

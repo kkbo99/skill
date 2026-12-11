@@ -14,7 +14,7 @@ from scripts.p4a3_arm.collision import build_xml
 
 
 @lru_cache(maxsize=2)
-def competition_model(scene, version):
+def competition_xml(scene, version, mobile_base):
     raw = Path(scene).read_bytes()
     if sha256(raw).hexdigest() != version:
         raise ValueError("StaleScene")
@@ -67,6 +67,16 @@ def competition_model(scene, version):
                     additional.set("mesh", part)
                 body.append(additional)
     refine_right_palm(xml, Path(compiler.get("meshdir")))
+    if mobile_base:
+        from .mobile_base import add_mobile_base
+
+        add_mobile_base(xml)
+    return xml
+
+
+@lru_cache(maxsize=2)
+def competition_model(scene, version, mobile_base=False):
+    xml = competition_xml(scene, version, mobile_base)
     m = mj.MjModel.from_xml_string(ET.tostring(xml, encoding="unicode"))
     m.opt.timestep = 0.001
     return m

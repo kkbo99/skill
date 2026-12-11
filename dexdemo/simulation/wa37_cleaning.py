@@ -6,7 +6,8 @@ from xml.etree import ElementTree as ET
 import mujoco as mj
 import numpy as np
 
-from dexdemo.planning.arm_grasp import ArmIK, edge_free, time_path
+from dexdemo.planning.arm_grasp import edge_free, time_path
+from dexdemo.planning.arm_ik import ArmIK
 from dexdemo.simulation.arm_o6 import URDF
 from dexdemo.simulation.grasp_scene import descendants
 from dexdemo.simulation.o6_grasp import O6Grasp
@@ -166,7 +167,7 @@ class CleaningScene:
 
     def path(self, d, offsets):
         m = self.m
-        ik = ArmIK(m, self.limits, self.palm, qpos=self.q, dofs=self.dofs)
+        ik = ArmIK(m, self.limits, self.palm, qpos=self.q, dofs=self.dofs, state=d.qpos)
         scratch = mj.MjData(m)
         scratch.qpos[:] = d.qpos
 

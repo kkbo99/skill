@@ -6,7 +6,8 @@ import mujoco as mj
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from dexdemo.planning.arm_grasp import ArmIK, pose_error, time_path
+from dexdemo.planning.arm_grasp import pose_error, time_path
+from dexdemo.planning.arm_ik import ArmIK
 from .arm_grasp import ARM_LIMITS, arm_verdict, phase_palm_target
 from .contact_execution import ContactExecution, oracle
 from .grasp_scene import APPROACH, LIFT
@@ -26,6 +27,7 @@ def placement_paths(rig, plan):
         rig.flange,
         qpos=arm_q,
         dofs=getattr(rig, "arm_dofs", slice(0, 7)),
+        state=rig.data.qpos,
     )
     data = mj.MjData(m)
     inverse = np.linalg.inv(rig.mount)

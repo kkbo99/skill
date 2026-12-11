@@ -10,7 +10,8 @@ import tempfile
 import mujoco as mj
 import numpy as np
 
-from .arm_grasp import ArmIK, edge_free, find_path, time_path
+from .arm_grasp import edge_free, find_path, time_path
+from .arm_ik import ArmIK
 from .wa37_assets import dish_asset
 from .wa37_grasp import checked_entry, index_data, wrist_inputs
 from .wa37_landing import allowed_angles, receiver_goals
@@ -49,7 +50,8 @@ class CompetitionRig:
             raise ValueError("UnknownReceiver")
         from dexdemo.simulation.wa37_c1_scene import competition_model
 
-        m = competition_model(scene, asset["version"])
+        mobile = live is not None and mj.mj_name2id(live[0], mj.mjtObj.mjOBJ_JOINT, "base_x") >= 0
+        m = competition_model(scene, asset["version"], mobile)
         self.home = m.key("home").id
         if live is None:
             d = mj.MjData(m)
@@ -207,6 +209,7 @@ def plan_grasp(
     placement_angles_deg=None,
     *,
     pickup_only=False,
+    pace=1.0,
 ):
     m = rig.model
     scratch = mj.MjData(m)
@@ -231,7 +234,7 @@ def plan_grasp(
     world[:3, :3] = rig.data.xmat[rig.tool].reshape(3, 3)
     world[:3, 3] = rig.data.xpos[rig.tool]
     palm = world @ np.asarray(entry["T_object_palm"])
-    ik = ArmIK(m, rig.limits, rig.palm, qpos=rig.arm_q, dofs=rig.arm_dofs)
+    ik = ArmIK(m, rig.limits, rig.palm, qpos=rig.arm_q, dofs=rig.arm_dofs, state=rig.data.qpos)
     rng = np.random.default_rng(0)
     axis = world[:3, :3] @ np.asarray(entry["retreat_object"])
 
@@ -310,8 +313,8 @@ def plan_grasp(
             plan = dict(
                 approach_outward=axis,
                 transit=time_path(transit, rig.velocity, minimum_total=1.0),
-                approach=time_path(approach, rig.velocity, minimum_total=0.95),
-                lift=time_path(lift, rig.velocity, minimum_total=0.88),
+                approach=time_path(approach, rig.velocity, minimum_total=0.95 * pace),
+                lift=time_path(lift, rig.velocity, minimum_total=0.88 * pace),
                 opening=opening,
                 grip=grip,
                 finger_closure=closure,

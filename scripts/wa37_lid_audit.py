@@ -11,7 +11,8 @@ import mujoco as mj
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from dexdemo.planning.arm_grasp import ArmIK, find_path, time_path
+from dexdemo.planning.arm_grasp import find_path, time_path
+from dexdemo.planning.arm_ik import ArmIK
 from dexdemo.planning.wa37_geometry import plan_articulation
 from dexdemo.simulation.grasp_scene import descendants
 from dexdemo.simulation.o6_grasp import O6Grasp
@@ -289,7 +290,7 @@ def audit(scene, bin_name, output, *, live=None, screen_drives=False):
         vertices @ d.geom_xmat[tip].reshape(3, 3).T + d.geom_xpos[tip] - d.xpos[palm]
     ) @ palm_rot
     seeds = [home, *np.random.default_rng(0).uniform(*limits.T, (2, 7))]
-    ik = ArmIK(m, limits, palm, qpos=qadr, dofs=[j.dofadr[0] for j in arm])
+    ik = ArmIK(m, limits, palm, qpos=qadr, dofs=[j.dofadr[0] for j in arm], state=d.qpos)
     rows, prefixes = [], []
     report = {
         "bin": bin_name,
