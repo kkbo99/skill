@@ -130,7 +130,8 @@ def pose_error(data, body, target):
 
 
 class ArmIK:
-    def __init__(self, model, limits, flange):
+    def __init__(self, model, limits, flange, *, qpos=slice(0,7), dofs=slice(0,7)):
+        self.qpos, self.dofs = qpos, dofs
         self.model = model
         self.data = mj.MjData(model)
         self.limits = limits
@@ -140,14 +141,14 @@ class ArmIK:
         q = np.array(seed, dtype=float)
         jac = np.zeros((6, self.model.nv))
         for _ in range(200):
-            self.data.qpos[:7] = q
+            self.data.qpos[self.qpos] = q
             mj.mj_kinematics(self.model, self.data)
             mj.mj_comPos(self.model, self.data)
             error = pose_error(self.data, self.flange, flange_target)
             if np.max(abs(error)) < 3e-6:
                 return q
             mj.mj_jacBody(self.model, self.data, jac[:3], jac[3:], self.flange)
-            j = jac[:, :7]
+            j = jac[:, self.dofs]
             delta = j.T @ np.linalg.solve(j@j.T + np.eye(6)*2e-6, error)
             q = np.clip(q+delta/max(1., np.max(abs(delta))/.12), *self.limits.T)
         self.failure_residual = error.copy()

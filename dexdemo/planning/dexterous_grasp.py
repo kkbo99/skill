@@ -113,8 +113,11 @@ class DexterousGraspPlanner:
         return sorted(candidates, key=lambda candidate: (bool(candidate.failures), candidate.score, candidate.index))
 
     def proposals(self, scene, budget, seed=0, *, current_controls=None, orientation_search="multi_direction",
-                  strategy="fixed", priors=()):
+                  strategy="fixed", priors=(), terminal_preloads=(), tracking_lag=None):
         """Yield one debited proposal at a time. Send its measured feedback to continue."""
+        if terminal_preloads and (strategy != "fixed" or orientation_search != "vertical"
+                                  or not np.all(np.isin(terminal_preloads, [.004,.012,.025]))):
+            raise ValueError("unsupported terminal preload experiment")
         if strategy not in ("fixed", "random", "guided"):
             raise ValueError("unknown grasp search strategy")
         if type(budget) is not int or budget < 1:
@@ -239,7 +242,8 @@ class DexterousGraspPlanner:
                 data.qpos[adr:] = oracle.data.qpos[adr:]
                 candidate = self._candidate(rig, scene, index, guess, q, rng, current_controls,
                                             approach_axis, prior=prior, control_seed=control_seed,
-                                            preload_clearance=strategy != "fixed")
+                                            preload_clearance=strategy != "fixed",
+                                            tracking_lag=tracking_lag, preload=terminal_preloads[index % len(terminal_preloads)] if terminal_preloads else None)
             metadata = {"prior": prior, "parent": ancestry}
             if strategy != "fixed":
                 quat = np.asarray(candidate.xyzw)
@@ -267,7 +271,7 @@ class DexterousGraspPlanner:
                 parents.append((float(np.mean(quality)), candidate, closure, {"prior": prior, **feedback}))
 
     def _candidate(self, rig, scene, index, guess, quat, rng, current_controls, approach_axis,
-                   *, prior, control_seed, preload_clearance):
+                   *, prior, control_seed, preload_clearance, preload=None, tracking_lag=None):
         m, d = rig.model, rig.data
         hand = self.hand
         targets = [i for i, geom in enumerate(rig.hand_geoms)
@@ -287,7 +291,14 @@ class DexterousGraspPlanner:
         pairs = list(product(rig.hand_geoms, rig.allowed))
 
         def position(x, height=0.):
-            m.body_pos[rig.palm] = x[6:]
+            m.body_pos[rig.palm] = x[6:9]
+            if preload is not None:
+                rotation = quat.copy()
+                mj.mju_quatIntegrate(rotation, np.ascontiguousarray(x[9:]), 1.)
+                m.body_quat[rig.palm] = rotation
+                mat = np.empty(9)
+                mj.mju_quat2Mat(mat, rotation)
+                m.jnt_axis[m.joint("vertical").id] = mat.reshape(3,3)[2]
             d.qpos[rig.qadr] = hand.expand(x[:6])
             d.qpos[rig.wrist] = height
             mj.mj_forward(m, d)
@@ -314,8 +325,15 @@ class DexterousGraspPlanner:
             opening[closing] *= scale
             return opening
 
+        def terminal(x):
+            if preload is None:
+                return x
+            opening = pregrasp(x[:6], nominal_open)
+            grip = np.clip(x[:6]+preload*np.sign(x[:6]-opening), *hand.bounds.T)
+            return np.r_[grip, x[6:]]
+
         def residual(x):
-            gaps = distances(x).reshape(len(rig.hand_geoms), -1).min(axis=1)
+            gaps = distances(terminal(x)).reshape(len(rig.hand_geoms), -1).min(axis=1)
             # Ignore tool/support contacts when penalizing geometry penetration.
             forbidden = [c.dist for c in d.contact if self._forbidden(rig, c.geom)]
             pre = []
@@ -325,20 +343,29 @@ class DexterousGraspPlanner:
                                       if any(geom in rig.hand_geoms for geom in c.geom)]]))
             target_gap = -.00017 if family == 3 else .00025
             preload_gap = []
-            if preload_clearance:
+            if preload_clearance or preload is not None:
                 opening = pregrasp(x[:6], nominal_open)
-                grip = np.clip(x[:6]+.004*np.sign(x[:6]-opening), *hand.bounds.T)
+                grip = np.clip(x[:6]+(.004 if preload is None else preload)*np.sign(x[:6]-opening), *hand.bounds.T)
                 position(np.r_[grip, x[6:]])
                 support_gaps = [mj.mj_geomDistance(m, d, a, b, .05, None) for a, b in support_pairs]
                 preload_gap = 4*np.minimum(np.asarray(support_gaps)-.0005, 0.)
-            return np.r_[preload_gap, gaps[wanted]-target_gap, 7*np.minimum(gaps+.00030, 0), 4*np.asarray(pre),
+            tracking_gaps = []
+            if tracking_lag is not None:
+                predicted = terminal(x).copy()
+                predicted[:6] = np.clip(predicted[:6]-tracking_lag, *hand.bounds.T)
+                predicted_gaps = distances(predicted).reshape(len(rig.hand_geoms),-1).min(axis=1)
+                tracking_gaps = 2*(predicted_gaps[wanted]+.00012)
+            return np.r_[tracking_gaps, preload_gap, gaps[wanted]-target_gap, 7*np.minimum(gaps+.00030, 0), 4*np.asarray(pre),
                          7*min([0., *forbidden]), .006*(x[:6]-initial[:6]),
                          (.45 if family == 3 else .16)*(x[6:]-initial[6:])]
 
         lo = np.r_[hand.bounds[:, 0], guess-[.053, .053, .020]]
         hi = np.r_[hand.bounds[:, 1], guess+[.053, .053, .045]]
+        if preload is not None:
+            initial, lo, hi = np.r_[initial, np.zeros(3)], np.r_[lo, [-.16]*3], np.r_[hi, [.16]*3]
         x = least_squares(residual, initial, lo, hi)
-        final_gap = distances(x)
+        final_gap = distances(terminal(x))
+        final_quat = m.body_quat[rig.palm].copy() if preload is not None else quat
         contacts = []
         for (a, b), distance in zip(pairs, final_gap):
             if not 0 < distance <= .002:
@@ -363,7 +390,7 @@ class DexterousGraspPlanner:
         closed_clearance = min([0., *[c.dist for c in d.contact if self._forbidden(rig, c.geom)]])
         clearance = -1.
         opening = None
-        for scale in (nominal_open, .25, .45, .65, .8, .94, .98, .0) if current_controls is None else (0.,):
+        for scale in (nominal_open, .25, .45, .65, .8, .94, .98, .0) if current_controls is None and preload is None else (nominal_open,):
             trial_opening = pregrasp(x[:6], scale)
             trial_clearance = closed_clearance
             for height in np.linspace(APPROACH, 0, 22):
@@ -380,7 +407,7 @@ class DexterousGraspPlanner:
         if len({c.link for c in contacts}) < 2 or balance is None or balance > .30:
             failures.append("InsufficientContactForce")
         score = 2*(balance if balance is not None else 1.) + 500*abs(clearance) + 10*np.linalg.norm(residual(x))
-        return GraspCandidate(index, tuple(x[6:]), tuple(np.roll(quat, -1)), tuple(x[:6]),
+        return GraspCandidate(index, tuple(x[6:9]), tuple(np.roll(final_quat, -1)), tuple(x[:6]),
                               tuple(hand.expand(x[:6])), tuple(opening), tuple(contacts), balance,
                               float(clearance), float(score), tuple(failures), approach_axis)
 

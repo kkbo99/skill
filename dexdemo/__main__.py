@@ -116,7 +116,7 @@ def main() -> int:
         from dexdemo.agent.runner import run_task
         r = asyncio.run(run_task(a.task, default_socket(), a.log_dir))
         print(json.dumps(r, ensure_ascii=False, indent=1))
-        return 0 if r["placement_verified"] and not r["safety_stop"] else 1
+        return 0 if r["all_tasks_verified"] else 1
     config = Config.load(a.config)
     if a.command == "check-ros2":
         from dexdemo.ros2_check import main as check
@@ -160,7 +160,7 @@ def main() -> int:
         server.shutdown()
         control.close()
     print(json.dumps(r, ensure_ascii=False, indent=1))
-    return 0 if r["placement_verified"] and not r["safety_stop"] else 1
+    return 0 if r["all_tasks_verified"] else 1
 
 
 if __name__ == "__main__":

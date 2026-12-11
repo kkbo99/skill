@@ -16,6 +16,14 @@ def crossing(q):
         return triangles(name) @ b.xmat.reshape(3, 3).T + b.xpos
 
     a, b = world("joint5_Link"), world("joint7_Link")
+    witness = surface_crossing(a,b)
+    if witness is not None:
+        witness.update(q_rad=q,j5_face=witness.pop("face_a"),j7_face=witness.pop("face_b"))
+    return witness
+
+
+def surface_crossing(a,b):
+    """Return one strict edge/triangle crossing of two surfaces in a common frame."""
     lo, hi = b.min(1), b.max(1)
     possible = np.flatnonzero(((a.min(1) <= hi.max(0)) & (a.max(1) >= lo.min(0))).all(1))
     for i in possible:
@@ -34,7 +42,7 @@ def crossing(q):
             sol = np.linalg.solve(mat[valid], (origins[valid]-p)[..., None])[..., 0]
             for j, (t, u, v) in zip(js[valid], sol):
                 if min(t, 1-t, u, v, 1-u-v) > 1e-5:
-                    return dict(q_rad=q, j5_face=int(i), edge=k, j7_face=int(j),
+                    return dict(face_a=int(i), edge=k, face_b=int(j),
                                 t=t, u=u, v=v, xyz_m=(p+t*(r-p)).tolist(),
                                 residual_m=float(np.linalg.norm(p+t*(r-p) -
                                     np.array([1-u-v, u, v]) @ b[j])))

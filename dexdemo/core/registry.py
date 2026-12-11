@@ -20,6 +20,10 @@ class Registry:
                 for name, s in self.specs.items()]
 
     def valid(self, name, args):
+        plugin = self.plugins.get(name)
+        validator = getattr(plugin, "accepts", None)
+        if validator is not None:
+            return validator(args)
         spec = self.specs.get(name)
         if not spec or not isinstance(args, dict) or args.keys() - spec.params.keys():
             return False

@@ -168,7 +168,11 @@ class Skills(LegacyAcquisition):
                 raise SkillFailure("skill_timeout")
             out.update(ok=True, status="succeeded", data=data)
         except SkillFailure as e:
-            out.update(reason=e.reason, retryable=spec.retry and e.reason != "attempts_exhausted", data=e.data)
+            retryable = spec.retry and e.reason != "attempts_exhausted"
+            if name == "acquire_tool":
+                retryable = (e.reason in {"tool_grasp_failed", "tool_moved", "planning_failed"}
+                             and self.tool_attempts < self.config.require("poses.acquisition.max_attempts"))
+            out.update(reason=e.reason, retryable=retryable, data=e.data)
         except SafetyStop as e:
             out.update(status="aborted", reason=str(e))
         except (Rejected, NotConfigured) as e:
@@ -429,10 +433,13 @@ class Skills(LegacyAcquisition):
             raise SkillFailure("still_carrying")
         if (self._battery() or label == "battery") and (self.released_to != (label, container) or not self.hand.verify_tool_grasp()):
             raise SkillFailure("battery_release_not_verified")
+        if self.released_to != (label, container):
+            raise SkillFailure("release_not_verified_this_task")
         v = self.vision.verify_placement(self.vision.capture_image(), label, container)
         if not v["placed"]:
             raise SkillFailure(v["reason"])
-        self.placement = {"label": label, "container": container, "source": v["source"], "stamp": v["stamp"]}
+        self.placement = {"label": label, "container": container, "source": v["source"], "stamp": v["stamp"],
+                          "evidence_id": "ev_" + self.runtime.active}
         return v
 
     def safe_stop(self, reason: str) -> dict:

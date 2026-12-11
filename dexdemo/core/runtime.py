@@ -29,7 +29,7 @@ class Runtime:
             if self.active:
                 return rejected("another skill is running")
             self.bridge.begin_task()
-            return {"ok": True, "mode": self.mode}
+            return {"ok": True, "mode": self.mode, "task_id": self.bridge.task.task_id}
 
     def phase(self, status):
         with self.lock:
@@ -91,8 +91,8 @@ class Runtime:
                 b.world.revision += 1
                 reason = out.get("reason") or ""
                 verified = out["ok"] and b.is_verified(name)
-                out.update(schema_version="1.0", operation_id=op, mode=self.mode,
-                           verified=verified, verification_level="mock" if self.mode == "mock" else "unclassified",
+                out.update(schema_version="1.0", operation_id=op, task_id=b.task.task_id, mode=self.mode,
+                           verified=verified, verification_level=self.mode if self.mode in ("mock", "simulation") else "unclassified",
                            evidence_ids=["ev_" + op], world_revision=b.world.revision,
                            reason_code=reason.partition(":")[0] or None)
                 out.setdefault("data", {})

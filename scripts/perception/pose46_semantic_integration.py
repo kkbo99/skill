@@ -221,8 +221,8 @@ def registered_views(bundle, predictions):
     return views, labels
 
 
-def consume_node(graph, node, atlas, snapshot, provider, region, affordance, margin, primitive, views):
-    from dexdemo.perception.pose_evidence import assess_pose, estimate_region
+def published_region(graph, node, atlas, snapshot, provider, region, affordance, margin, primitive, views):
+    from dexdemo.perception.pose_evidence import estimate_region
     from dexdemo.perception.reconstruction import ReconstructionConfig, ReconstructionSession
 
     session = ReconstructionSession(graph._owner.task, node.state.instance, provider.version,
@@ -236,6 +236,14 @@ def consume_node(graph, node, atlas, snapshot, provider, region, affordance, mar
         if update.reason:
             raise ValueError(update.reason)
     evidence = estimate_region(graph, session, atlas, snapshot.version, region, primitive, now_ns=graph.stamp_ns)
+    return evidence, session
+
+
+def consume_node(graph, node, atlas, snapshot, provider, region, affordance, margin, primitive, views):
+    from dexdemo.perception.pose_evidence import assess_pose
+
+    evidence, session = published_region(graph, node, atlas, snapshot, provider, region, affordance,
+                                         margin, primitive, views)
     record = evidence.consume(graph, session, atlas, region, now_ns=graph.stamp_ns)
     observables = {"circle": ("circle_center", "unoriented_normal"), "cylinder": ("axis_line", "radius"),
                    "plane": ("visible_origin", "unoriented_normal"), "line": ("visible_origin", "unoriented_axis")}
@@ -250,7 +258,7 @@ def consume_node(graph, node, atlas, snapshot, provider, region, affordance, mar
     return dict(evidence=record, evidence_version=evidence.version, decisions=decisions)
 
 
-def replay(bundle, predictions, output, library):
+def registered_scene(bundle, predictions, library):
     from dexdemo.core.task_spec import TaskSpec
     from dexdemo.perception.geometry import DepthRange
     from dexdemo.perception.occupancy import OccupancyConfig, OccupancyMap, ScanView
@@ -258,7 +266,6 @@ def replay(bundle, predictions, output, library):
     from dexdemo.perception.scene_geometry import SceneGeometry
 
     views, labels = registered_views(bundle, predictions)
-    tasks = {key.replace(" ", "_"): value for key, value in (TASKS | EXTRA_TASKS).items()}
     provider = StaticExportEvidence(bundle / "calibration.json")
     task = TaskSpec(id="static-export-grasp-evaluation", action="grasp", timeout_s=1.,
                     goals=[dict(kind="held", subject=f"{label}:1", unit="bool") for label in labels])
@@ -271,6 +278,12 @@ def replay(bundle, predictions, output, library):
     config = OccupancyConfig(resolution_m=.02, lower_m=(-.6, -.6, -.1), upper_m=(1.6, 1.6, 1.))
     atlas = OccupancyMap(config, OctomapBackend(config.resolution_m, library))
     snapshot = atlas.update(tuple(ScanView(f) for f in frames), calibration=provider.version, scene_graph=graph)
+    return views, task, provider, graph, atlas, snapshot
+
+
+def replay(bundle, predictions, output, library):
+    views, task, provider, graph, atlas, snapshot = registered_scene(bundle, predictions, library)
+    tasks = {key.replace(" ", "_"): value for key, value in (TASKS | EXTRA_TASKS).items()}
     rows = []
     for node in graph.nodes:
         primitive = tasks[node.label]

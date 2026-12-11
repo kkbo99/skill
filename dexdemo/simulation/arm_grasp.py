@@ -107,6 +107,8 @@ def fixed_closure_clear(rig, scratch, opening, grip, blocked, *, diagnostics=Non
         scratch.qpos[rig.qadr] = rig.hand.expand((1 - t) * opening + t * grip)
         mj.mj_forward(m, scratch)
         values = np.array([mj.mj_geomDistance(m, scratch, a, b, .1, None) for a, b in pairs])
+        if hasattr(rig, "separation_bounds") and len(values):
+            values=np.maximum(values,rig.separation_bounds(scratch,pairs,values))
         if diagnostics is not None and len(values):
             index = int(np.argmin(values))
             margin = float(values[index])
@@ -143,6 +145,14 @@ class ArmGraspScene:
             raise ValueError("invalid simulation actuator gains")
         for motor in list(root.find("actuator"))[:7]:
             motor.attrib.update(kp=str(gains[0]), kv=str(gains[1]))
+        if scene.independent_friction:
+            from .grasp_scene import descendants as body_mask
+            for index, geom in enumerate(root.findall(".//worldbody//geom")):
+                if "name" not in geom.attrib:
+                    geom.set("name", f"arm_phy_geom_{index}")
+            draft = mj.MjModel.from_xml_string(ET.tostring(root, encoding="unicode"), assets=dict(scene.assets))
+            scene._add_contact_pairs(root, draft, body_mask(draft, draft.body("tool").id),
+                                     robot_bodies=body_mask(draft, draft.body("base_link").id))
         self.model = m = mj.MjModel.from_xml_string(ET.tostring(root, encoding="unicode"),
                                                    assets=dict(scene.assets))
         self.data = mj.MjData(m)
@@ -427,11 +437,11 @@ class ArmGraspScene:
         return replace(result, success=not failures, failures=tuple(failures))
 
 
-def arm_verdict(trace, phases, velocity):
+def arm_verdict(trace, phases, velocity, joint_limits=ARM_LIMITS):
     transit, close, lift, hold = phases
     displacement = trace["palm_m"][:, 2].copy()
     if "approach_outward" in trace:
         displacement[:close + 1] = trace["palm_m"][:close + 1] @ trace["approach_outward"]
     return evaluate_trace(trace, trace["initial_gap_m"], phases=(close, lift, hold),
                           approach_start=transit, displacement=displacement,
-                          joint_limits=ARM_LIMITS, joint_speed=velocity)
+                          joint_limits=joint_limits, joint_speed=velocity)

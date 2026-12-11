@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import queue
 import sys
 import threading
@@ -29,6 +30,14 @@ INSTRUCTIONS = """You operate a real or simulated robot arm with a dexterous han
 - Finish with a short honest report in the user's language: what was done, what was verified, what failed."""
 
 
+COMPETITION_INSTRUCTIONS = """You operate a local competition simulation through the advertised Control tools.
+Use only tools appropriate to the current user task. Keep the same physical session across turns.
+Use planning, collision checks, execution and verification in dependency order. Read identifiers from the latest results.
+A candidate, earlier task result, rejected operation, or partial contact cannot establish current task success.
+On failure report the reason and evidence. Do not invent observations or substitute Oracle geometry for a requested observation.
+Summarize the current turn in the user's language."""
+
+
 def emit(kind: str, turn_id: str | None = None, **data) -> None:
     sys.stdout.write(json.dumps({"type": kind, "turn_id": turn_id, **data}, ensure_ascii=False, default=str) + "\n")
     sys.stdout.flush()
@@ -37,7 +46,6 @@ def emit(kind: str, turn_id: str | None = None, **data) -> None:
 class Brain:
     def __init__(self, model: str, effort: str | None, max_steps: int, robot: Client):
         from openai import OpenAI
-        import os
         from urllib.parse import urlparse
         from openai import DefaultHttpxClient
         local = urlparse(os.getenv("OPENAI_BASE_URL", "")).hostname in {"127.0.0.1", "localhost", "::1"}
@@ -45,7 +53,15 @@ class Brain:
         self.api = OpenAI(timeout=120, max_retries=2,
                           http_client=DefaultHttpxClient(trust_env=False) if local else None)
         self.model, self.effort, self.max_steps, self.robot = model, effort, max_steps, robot
-        self.tools = [{"type": "function", "strict": True, **t} for t in tool_schemas()]
+        self.instructions = INSTRUCTIONS
+        if os.environ.get("DEXDEMO_AGENT_PROFILE") == "competition":
+            catalog = robot.call("_competition_tools")
+            if not catalog.get("ok") or not catalog.get("tools"):
+                raise ValueError("simulation tool catalog unavailable")
+            self.tools = [{"type": "function", "strict": False, **tool.get("function", tool)} for tool in catalog["tools"]]
+            self.instructions = COMPETITION_INSTRUCTIONS
+        else:
+            self.tools = [{"type": "function", "strict": True, **t} for t in tool_schemas()]
         self.history: list = []
         self.interrupted = threading.Event()
 
@@ -59,7 +75,7 @@ class Brain:
                 return "interrupted"
             extra = {"reasoning": {"effort": self.effort}, "include": ["reasoning.encrypted_content"]} if self.effort else {}
             response = self.api.responses.create(
-                model=self.model, instructions=INSTRUCTIONS, input=self.history, tools=self.tools,
+                model=self.model, instructions=self.instructions, input=self.history, tools=self.tools,
                 parallel_tool_calls=False, store=False, **extra)
             if response.usage:
                 usage = {k: v + getattr(response.usage, k) for k, v in usage.items()}
@@ -93,6 +109,11 @@ class Brain:
         return "failed"
 
 
+def control_client():
+    # A native simulation call can include a bounded preview and two physics replays.
+    return Client(timeout=1500) if os.environ.get("DEXDEMO_AGENT_PROFILE") == "competition" else Client()
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--model", required=True)
@@ -101,7 +122,7 @@ def main() -> None:
     p.add_argument("--task", help="run one task and exit instead of serving stdio")
     a = p.parse_args()
     inbox: queue.Queue = queue.Queue()
-    brain = Brain(a.model, a.effort, a.max_steps, Client())
+    brain = Brain(a.model, a.effort, a.max_steps, control_client())
 
     def read():
         for line in sys.stdin:

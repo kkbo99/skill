@@ -11,6 +11,7 @@ from .grasp_scene import APPROACH, LIFT, GraspModel
 
 CLOSE_START, LIFT_START, HOLD_START, END = 850, 1500, 2200, 5200
 LOAD_EPS = 1e-4
+FINGERS = ("thumb", "index", "middle", "ring", "pinky")
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,14 @@ def ramp(index, start, duration):
     return t*t*(3-2*t)
 
 
+def finger_id(rig, geom):
+    """Index of the O6 digit on a wrist-rig or C1 hand collision geom."""
+    body = rig.model.body(rig.model.geom_bodyid[geom]).name.split("_")
+    if len(body) > 1 and body[1] in FINGERS:
+        return FINGERS.index(body[1])
+    return None
+
+
 def contact_sample(rig, index):
     m, d = rig.model, rig.data
     digits, records, forbidden = set(), [], set()
@@ -66,9 +75,9 @@ def contact_sample(rig, index):
                 object_hand = True
                 hand_load += force[0]
                 if other in rig.allowed and force[0] > LOAD_EPS:
-                    name = m.body(m.geom_bodyid[hand_geom]).name
-                    if name != "rh_hand_base_link":
-                        digits.add(name.split("_")[1])
+                    digit = finger_id(rig, hand_geom)
+                    if digit is not None:
+                        digits.add(digit)
         if not object_hand and (a in rig.object_geoms) != (b in rig.object_geoms):
             other = b if a in rig.object_geoms else a
             if m.geom(other).name.startswith("obstacle_") and (contact.dist < -1e-5 or force[0] > LOAD_EPS):
@@ -108,8 +117,11 @@ def bottom_height(rig):
     return min(lowest)
 
 
-def validate_grasp(scene, hand, candidate, *, close=True, preload=.025, drive=None, closure=None):
+def validate_grasp(scene, hand, candidate, *, close=True, preload=.025, drive=None, closure=None,
+                   execution=None, after_hold=None):
     """Run from a fresh separated initial state. Update only actuator targets."""
+    if execution is not None and after_hold is not None:
+        raise ValueError("release continuation requires the standalone lift trial")
     if not np.isfinite(preload) or not 0 <= preload <= .15:
         raise ValueError("invalid preload in radians")
     rig = GraspModel(scene, hand, candidate.position, candidate.xyzw,
@@ -146,7 +158,17 @@ def validate_grasp(scene, hand, candidate, *, close=True, preload=.025, drive=No
         cols += drive_columns
     trace = {name: [] for name in cols}
     contacts = []
-    for index in range(END + 1):
+    if execution is not None:
+        from .contact_execution import oracle, WAIT
+        if drive is None or drive.closing_steps != 550 or closure is None:
+            raise ValueError("CTRL-01 requires the frozen drive and closure")
+    pair_parameters = {
+        tuple(sorted((int(m.pair_geom1[i]), int(m.pair_geom2[i])))):
+        (m.pair_dim[i], m.pair_friction[i])
+        for i in range(m.npair)
+    } if scene.independent_friction else {}
+    progressive = hasattr(execution,"observe_rig")
+    for index in range(END + (WAIT if execution is not None else 0) + (350 if progressive else 0) + 1):
         digits, support, load, depth, forbidden, records = contact_sample(rig, index)
         contacts.extend(records)
         if scene.support_friction is not None:
@@ -155,6 +177,10 @@ def validate_grasp(scene, hand, candidate, *, close=True, preload=.025, drive=No
                 if (a in rig.object_geoms) == (b in rig.object_geoms):
                     continue
                 other = b if a in rig.object_geoms else a
+                if scene.independent_friction and (other in rig.hand_geoms or other in rig.support_geoms):
+                    dim, friction = pair_parameters[tuple(sorted((a, b)))]
+                    if contact.dim != dim or not np.allclose(contact.friction, friction, rtol=0., atol=1e-9):
+                        raise RuntimeError("realized contact disagrees with explicit pair")
                 if other in rig.hand_geoms:
                     observed_hand.add(float(contact.friction[0]))
                 elif other in rig.support_geoms:
@@ -181,15 +207,31 @@ def validate_grasp(scene, hand, candidate, *, close=True, preload=.025, drive=No
                        coupling_load[rig.qadr])
         for name, value in zip(cols, values):
             trace[name].append(value)
-        if index == END:
+        lift_start = LIFT_START
+        if execution is not None:
+            obs = oracle(rig,records,relative,quat,coupling,forbidden or depth>.002)
+            if progressive:
+                execution.observe_rig(index,obs,rig,support)
+            else:
+                execution.observe(index,obs)
+            if close:
+                execution.adjust(index,obs,rig,opening,goal,preload,closure)
+            if execution.abort:
+                break
+            lift_start = execution.lift if execution.lift is not None else END+WAIT+1
+        if index == lift_start + END-LIFT_START:
             break
         closing_steps = 550 if drive is None else drive.closing_steps
         progress = ramp(index, CLOSE_START, closing_steps) if close else 0.
-        height = APPROACH*(1-ramp(index, 150, 650)) + LIFT*ramp(index, LIFT_START, 650)
+        height = APPROACH*(1-ramp(index, 150, 650)) + LIFT*ramp(index, lift_start, 650)
+        if progressive and execution.micro is not None:
+            height = .003*ramp(index,execution.micro,200)+(LIFT-.003)*ramp(index,lift_start,650)
         if closure is None:
             controls = opening + progress*(goal-opening)
         else:
             controls = closure.at((index-CLOSE_START)/closing_steps if close else 0.)
+        if execution is not None:
+            controls = controls + execution.command_offset(index)
         rig.command(controls, height)
         mj.mj_step(m, d)
         mj.mj_forward(m, d)
@@ -204,7 +246,17 @@ def validate_grasp(scene, hand, candidate, *, close=True, preload=.025, drive=No
         if (not np.allclose(trace["measured_hand_mu"], scene.friction, rtol=0, atol=1e-9)
                 or not np.allclose(trace["measured_support_mu"], scene.support_friction, rtol=0, atol=1e-9)):
             raise RuntimeError("observed contact friction disagrees with wrist policy")
-    return evaluate_trace(trace, gap), trace
+    if execution is not None:
+        trace["contact_observations"] = np.asarray(execution.samples)
+        if execution.abort:
+            return None, trace
+        phases = (CLOSE_START, execution.lift, execution.lift+HOLD_START-LIFT_START)
+        execution.enter("Verify",index)
+        return evaluate_trace(trace,gap,phases=phases),trace
+    result = evaluate_trace(trace, gap)
+    if after_hold is not None:
+        after_hold(rig)
+    return result, trace
 
 
 def evaluate_trace(trace, gap, *, phases=(CLOSE_START, LIFT_START, HOLD_START),

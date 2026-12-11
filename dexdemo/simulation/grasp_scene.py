@@ -36,14 +36,18 @@ class GraspScene:
     screen_load_kg: float | None = None
     # Explicit sliding policy for the controlled wrist experiment only.
     support_friction: float | None = None
+    independent_friction: bool = False
 
     def __post_init__(self):
         if (not self.allowed_regions or len(set(self.allowed_regions)) != len(self.allowed_regions)
                 or not np.isfinite(self.friction) or self.friction <= 0 or self.source != "oracle_simulation"):
             raise ValueError("invalid oracle scene or contact parameters")
         if self.support_friction is not None and (
-                not np.isfinite(self.support_friction) or self.support_friction < self.friction):
-            raise ValueError("max-mixed support friction must be at least hand-object friction")
+                not np.isfinite(self.support_friction) or self.support_friction <= 0
+                or (not self.independent_friction and self.support_friction < self.friction)):
+            raise ValueError("invalid support friction for the selected contact policy")
+        if self.independent_friction and self.support_friction is None:
+            raise ValueError("independent contact policy requires support friction")
 
     @classmethod
     def primitive(cls, shape, size, *, mass, friction, xy=(0., 0.), xyzw=None, obstacles=(), support_height=0.):
@@ -143,6 +147,10 @@ class GraspScene:
                 raise ValueError("invalid obstacle")
             ET.SubElement(xml.find("worldbody"), "geom", name="obstacle_" + obstacle.name, type="box",
                           pos=numbers(obstacle.center), size=numbers(obstacle.half_size), rgba=".8 .2 .2 1")
+        if self.independent_friction:
+            for index, geom in enumerate(xml.findall(".//worldbody//geom")):
+                if "name" not in geom.attrib:
+                    geom.set("name", f"phy_geom_{index}")
         model = mj.MjModel.from_xml_string(ET.tostring(xml, encoding="unicode"), assets=dict(self.assets))
         if model.neq != 5 or model.nu != (9 if planar_wrist else 7) or not np.all(model.eq_type == mj.mjtEq.mjEQ_JOINT):
             raise ValueError("expected O6 joint couplings and a passive fixture")
@@ -157,7 +165,48 @@ class GraspScene:
               or model.jnt_bodyid[joint.id] != tool or np.any(model.body_gravcomp[tool_bodies])
               or self.screen_load_kg is None or not np.isfinite(self.screen_load_kg) or self.screen_load_kg <= 0):
             raise ValueError("expected passive hinge or slider with explicit screening load")
+        if self.independent_friction:
+            self._add_contact_pairs(xml, model, tool_bodies)
+            model = mj.MjModel.from_xml_string(ET.tostring(xml, encoding="unicode"), assets=dict(self.assets))
         return model
+
+    def _add_contact_pairs(self, xml, model, tool_bodies, *, robot_bodies=None):
+        """Override only the two requested contact families in the wrist fixture."""
+        section = xml.find("contact")
+        collidable = np.flatnonzero(model.geom_contype | model.geom_conaffinity)
+        hand_bodies = descendants(model, model.body(PALM).id)
+        existing = {tuple(sorted(pair)) for pair in zip(model.pair_geom1, model.pair_geom2)}
+        for obj in collidable:
+            if not tool_bodies[model.geom_bodyid[obj]]:
+                continue
+            for other in collidable:
+                body = model.geom_bodyid[other]
+                name = model.geom(other).name
+                if robot_bodies is not None and robot_bodies[body] and not hand_bodies[body]:
+                    continue
+                if tool_bodies[body] or name.startswith("obstacle_"):
+                    continue
+                if not (model.geom_contype[obj] & model.geom_conaffinity[other]
+                        or model.geom_contype[other] & model.geom_conaffinity[obj]):
+                    continue
+                if tuple(sorted((obj, other))) in existing:
+                    raise ValueError("independent friction cannot replace a pre-existing pair")
+                if model.geom_priority[obj] != model.geom_priority[other]:
+                    raise ValueError("independent friction requires matching geom priorities")
+                weights = model.geom_solmix[[obj, other]]
+                mix = weights / weights.sum() if weights.sum() else np.full(2, .5)
+                solref = model.geom_solref[[obj, other]]
+                friction = np.maximum(model.geom_friction[obj], model.geom_friction[other])
+                sliding = self.friction if hand_bodies[body] else self.support_friction
+                ET.SubElement(
+                    section, "pair", geom1=model.geom(obj).name, geom2=name,
+                    condim=str(max(model.geom_condim[obj], model.geom_condim[other])),
+                    friction=numbers((sliding, sliding, friction[1], friction[2], friction[2])),
+                    margin=str(max(model.geom_margin[obj], model.geom_margin[other])),
+                    gap=str(max(model.geom_gap[obj], model.geom_gap[other])),
+                    solimp=numbers(mix @ model.geom_solimp[[obj, other]]),
+                    solref=numbers(mix @ solref if np.all(solref > 0) else solref.min(axis=0)),
+                )
 
 
 def descendants(model, root):
@@ -188,7 +237,7 @@ class GraspModel:
         self.support_geoms = tuple(int(i) for i in collision_geoms
                                    if i not in self.hand_geoms and i not in self.object_geoms
                                    and not model.geom(i).name.startswith("obstacle_"))
-        if scene.support_friction is not None:
+        if scene.support_friction is not None and not scene.independent_friction:
             if (not self.support_geoms or
                     np.min(model.geom_priority[list(self.support_geoms)]) <
                     np.max(model.geom_priority[list(self.object_geoms)])):
