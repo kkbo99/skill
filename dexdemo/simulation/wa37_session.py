@@ -46,6 +46,7 @@ class SimulationToolbox(Toolbox):
     mode = "simulation"
     mobile_base = False
     pace = 1.0
+    open_hand_control = True      # repeat every pick with the hand kept open, which must not lift anything
     operations = moving_operations = frozenset(
         {"OpenLid", "PickObject", "PlaceObject", "WipeSurface"}
     )
@@ -167,6 +168,10 @@ class SimulationToolbox(Toolbox):
             "IncompleteLidOpening" if reason == "PrefixEnded" else reason, **dynamics
         )
 
+    def estimated(self):
+        """The simulation state that planning may use. A scene may return what the robot believes instead."""
+        return self.data
+
     def preshape(self, instance, closure):
         """The finger motion for a pick. A scene may start it partly closed to clear neighbours."""
         return closure
@@ -213,21 +218,25 @@ class SimulationToolbox(Toolbox):
                 entry["asset_ref"], receiver, hand, live=(self.model, self.data)
             )
             closure = self.preshape(instance, closure)
+            believed = copy(rig)
+            believed.data = self.estimated()
             plan = plan_grasp(
-                rig, entry, closure, diagnostic, "cpu", pickup_only=True, pace=self.pace
+                believed, entry, closure, diagnostic, "cpu", pickup_only=True, pace=self.pace
             )
-            control = copy(rig)
-            control.data = copy(self.data)
-            negative = self.execute_pick(control, plan, "negative", False, {})
-            diagnostic["negative"] = negative
-            context = {}
+            negative = None
+            if self.open_hand_control:
+                control = copy(rig)
+                control.data = copy(self.data)
+                negative = self.execute_pick(control, plan, "negative", False, {})
+                diagnostic["negative"] = negative
+            context = dict(T_object_palm=np.asarray(entry["T_object_palm"]))
             actual = self.execute_pick(rig, plan, "pickup", True, context)
             diagnostic["trial"] = actual
             if not actual["success"]:
                 if actual["final_phase"] in ("close", "confirm", "lift", "hold"):
                     self.world.holding = "unknown"
                 return outcome(actual["failure"], **diagnostic)
-            if negative["failure"] != "ContactTimeout":
+            if negative and negative["failure"] != "ContactTimeout":
                 self.world.holding = "unknown"
                 return outcome("OpenHandControlFailed", **diagnostic)
             self.world.holding = "object"
@@ -294,7 +303,9 @@ class SimulationToolbox(Toolbox):
             return outcome("VerifiedPayloadRequired")
         _, _, rig, pickup, context = self.held
         diag = {"rejections": []}
-        plan = self.plan_placement(rig, pickup, self.landings(instance), diag)
+        believed = copy(rig)
+        believed.data = self.estimated()
+        plan = self.plan_placement(believed, pickup, self.landings(instance), diag)
         if plan is not None:
             plan["lid_joint"] = joint_name
             result = trial(
