@@ -33,8 +33,17 @@ class ExportedArm:
                    np.asarray(document["base_m"]), np.asarray(document["flange_to_palm"]))
 
 
-def export_arm(rig, source_urdf, directory):
+def export_arm(rig, source_urdf, directory, *, cover_poses=None):
     """Write private kinematics and approximate spheres derived from collision meshes."""
+    from dexdemo.simulation.arm_grasp import ARM_LIMITS
+    write_arm_proxy(rig, source_urdf, directory, ARM_LIMITS, cover_poses=cover_poses)
+
+
+def write_arm_proxy(rig, source_urdf, directory, planning_limits, *, cover_poses=None):
+    """Export an offline proposal model clipped to the given joint-space window."""
+    planning_limits = np.asarray(planning_limits, dtype=float)
+    if planning_limits.shape != (7, 2) or not np.isfinite(planning_limits).all():
+        raise ValueError("expected finite bounds for seven arm joints")
     model = rig.model
     raw = source_urdf.read_bytes()
     robot = ET.fromstring(raw)
@@ -44,9 +53,10 @@ def export_arm(rig, source_urdf, directory):
         raise ValueError("URDF and simulator joint order differ")
     limits = model.jnt_range[:7].copy()
     # The offline planner imposes an additional, possibly narrower interval.
-    from dexdemo.simulation.arm_grasp import ARM_LIMITS
-    limits[:, 0] = np.maximum(limits[:, 0], ARM_LIMITS[:, 0])
-    limits[:, 1] = np.minimum(limits[:, 1], ARM_LIMITS[:, 1])
+    limits[:, 0] = np.maximum(limits[:, 0], planning_limits[:, 0])
+    limits[:, 1] = np.minimum(limits[:, 1], planning_limits[:, 1])
+    if np.any(limits[:, 0] >= limits[:, 1]):
+        raise ValueError("empty planning joint interval")
     for i, joint in enumerate(joints):
         limit = joint.find("limit")
         limit.set("lower", str(limits[i, 0]))
@@ -78,6 +88,21 @@ def export_arm(rig, source_urdf, directory):
         override = any(tuple(sorted((g, h))) in explicit for g in geom_ids[a] for h in geom_ids[b])
         if not override and (masked or (parent and filter_parent) or (body_a << 16 | body_b) in excludes):
             ignored[a].append(b)
+    proxy = "MuJoCo geom bounding spheres, arm only"
+    diagnostics = {}
+    if cover_poses is not None:
+        from .wa37_spheres import cover_at_configurations
+
+        poses = np.asarray(cover_poses, dtype=float)
+        if poses.shape not in ((1, 7), (2, 7)) or not np.isfinite(poses).all() or np.any(
+                (poses < limits[:, 0]) | (poses > limits[:, 1])):
+            raise ValueError("refinement requires one or two finite poses inside the export limits")
+        spheres, gaps = cover_at_configurations(rig, links, ignored, poses, depth=20, margin=.0004,
+                                               reposition_centers=True, max_spheres=900)
+        proxy = "MuJoCo convex mesh cells, fully enclosing spheres, arm only"
+        diagnostics = dict(depth_limit=20, sphere_limit=900, reference_poses=poses.tolist(),
+                           sphere_count=sum(map(len, spheres.values())),
+                           reference_min_gap_m=min(gaps.values()))
     directory.mkdir(parents=True, exist_ok=True)
     urdf = ET.tostring(robot, encoding="utf-8", xml_declaration=True)
     (directory/"arm.urdf").write_bytes(urdf)
@@ -92,7 +117,7 @@ def export_arm(rig, source_urdf, directory):
     document = dict(config=config, joint_names=names, joint_limits_rad=limits.tolist(),
                     base_m=model.body("base_link").pos.tolist(), flange_to_palm=rig.mount.tolist(),
                     source_urdf_sha256=sha256(raw).hexdigest(), kinematic_urdf_sha256=sha256(urdf).hexdigest(),
-                    proxy="MuJoCo geom bounding spheres, arm only",
+                    proxy=proxy, cover_diagnostics=diagnostics,
                     derivative_limits="simulation assumptions")
     (directory/"arm.json").write_text(json.dumps(document, indent=2)+"\n")
 
@@ -203,8 +228,12 @@ class CuRoboTransit:
         success = result.success.detach().cpu().numpy().reshape(-1)
         paths = [None]*len(starts)
         if success.any():
-            all_paths = result.get_paths()
-            paths = [path.position.detach().cpu().numpy() if ok else None for ok, path in zip(success, all_paths)]
+            # v0.7.8 returns [horizon, joints] for a singleton batch.
+            if len(success) == 1 and result.interpolated_plan.position.ndim == 2:
+                all_paths = [result.get_interpolated_plan()]
+            else:
+                all_paths = result.get_paths()
+            paths = [path.position.detach().cpu().numpy() if ok else None for ok, path in zip(success, all_paths, strict=True)]
         return paths, dict(status=str(result.status), successes=success.tolist(),
                            input_seconds=copied_in-clock, solve_seconds=solved-copied_in,
                            output_seconds=perf_counter()-solved,

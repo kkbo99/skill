@@ -1,0 +1,20 @@
+{
+  "rule_status": "user_confirmed",
+  "receiver_by_instance": {
+    "milk_carton_1": "dry_waste_bin",
+    "banana_peel_1": "wet_waste_bin",
+    "plate_1": "storage_box_purple",
+    "bowl_1": "storage_box_green",
+    "cup_1": "storage_box_blue",
+    "spoon_1": "storage_box_blue"
+  },
+  "bin_lid_joints": {
+    "dry_waste_bin": "dry_waste_bin_hinge",
+    "wet_waste_bin": "wet_waste_bin_hinge"
+  },
+  "cleaning_sequence": [
+    {"action": "take", "object": "cloth"},
+    {"action": "wipe_into", "object": "cloth", "area": "debris_zone", "receiver": "debris_collector_interior"},
+    {"action": "hang", "object": "cloth", "receiver": "cloth_rack_hang_region"}
+  ]
+}

@@ -1,5 +1,13 @@
 # ChatGPT / Codex 交接
 
+## LIFE-00 生活任务框架
+
+分支 `feature/life-framework` 见 [#57](https://github.com/kkbo99/skill/pull/57)。整任务编排、Mock 后端和 C1 后端入口见 [生活任务框架](../LIFE-00.md)，进度见 [#29](https://github.com/kkbo99/skill/issues/29)。C1 中牛奶盒已能先判断到达性、移动底座再抓取；下一步是其余物品的抓姿、持物放置和开盖。
+
+## SYS-INT-01 集成分支
+
+工作分支 `integration/sys-int-01` 基于公开主线 `335763e`，合入 Worker A R7 的仿真与规划实现，并沿用主线的 Worker B 位姿契约。复现命令、输入、按任务拆分的验证结果与限制见 [运行与验收记录](../SYS-INT-01.md)。正式验收见 [#56](https://github.com/kkbo99/skill/issues/56)。
+
 ## SEM-SPEC-04 G2-R1 交接
 
 冻结 C1 在 30/20 mm 两组测试凭据回放中导出同一只读盘子候选。原始占据冲突保留；表面覆盖与边界损失已独立量化。G1 外部批准、G3 在线时效待交接。[复算报告](../SEM-SPEC-04-G2-R1.md) · [#45](https://github.com/kkbo99/skill/issues/45)

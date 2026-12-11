@@ -1,0 +1,479 @@
+"""Offline seven-axis MuJoCo execution. Only actuator commands change during a trial."""
+
+from pathlib import Path
+
+import mujoco as mj
+import numpy as np
+from scipy.spatial.transform import Rotation
+
+from dexdemo.planning.arm_grasp import pose_error, time_path
+from dexdemo.planning.arm_ik import ArmIK
+from .arm_grasp import ARM_LIMITS, arm_verdict, phase_palm_target
+from .contact_execution import ContactExecution, oracle
+from .grasp_scene import APPROACH, LIFT
+from .grasp_validation import bottom_height, contact_sample
+
+TRANSFER = 0.070
+
+
+def placement_paths(rig, plan):
+    """Solve and screen held-object transport, support landing and open withdrawal in scratch data."""
+    m = rig.model
+    arm_q = getattr(rig, "arm_q", slice(0, 7))
+    delta_goal = np.asarray(plan.get("transfer_xyz", [TRANSFER, 0.0, 0.0]))
+    ik = ArmIK(
+        m,
+        getattr(rig, "limits", ARM_LIMITS),
+        rig.flange,
+        qpos=arm_q,
+        dofs=getattr(rig, "arm_dofs", slice(0, 7)),
+        state=rig.data.qpos,
+    )
+    data = mj.MjData(m)
+    inverse = np.linalg.inv(rig.mount)
+    held = plan.get("held_start", False)
+    q = rig.data.qpos[arm_q].copy() if held else plan["lift"].positions[-1]
+    previous = np.zeros(3) if held else np.array([0.0, 0.0, LIFT])
+    turn = np.asarray(plan.get("transfer_rotation_vector", np.zeros(3)))
+    initial = m.qpos0[rig.object_start : rig.object_start + 7].copy()
+    if held:
+        data.qpos[:] = rig.data.qpos
+        initial = data.qpos[rig.object_start : rig.object_start + 7].copy()
+    elif hasattr(rig, "home"):
+        mj.mj_resetDataKeyframe(m, data, rig.home)
+        initial = data.qpos[rig.object_start : rig.object_start + 7].copy()
+    start_object = Rotation.from_quat(np.roll(initial[3:], -1))
+    palm_offset = plan["palm_target"][:3, 3] - initial[:3]
+    previous_fraction = 0.0
+    result = {}
+    steps = (
+        ("carry", delta_goal + [0, 0, LIFT], plan["grip"]),
+        ("place", delta_goal, plan["grip"]),
+        ("withdraw", delta_goal + [0, 0, APPROACH], plan["opening"]),
+    )
+    if "carry_clearance" in plan:
+        clearance = max(LIFT, plan["carry_clearance"])
+        steps = (
+            ("clear_rim", np.array([0.0, 0.0, clearance]), plan["grip"]),
+            ("carry", delta_goal + [0.0, 0.0, clearance], plan["grip"]),
+            *steps[1:],
+        )
+    for name, offset, hand in steps:
+        if name == "withdraw":
+            data.qpos[arm_q] = q
+            data.qpos[rig.object_start : rig.object_start + 3] = (
+                initial[:3] + delta_goal
+            )
+            if np.any(turn):
+                data.qpos[rig.object_start + 3 : rig.object_start + 7] = np.roll(
+                    (Rotation.from_rotvec(turn) * start_object).as_quat(), 1
+                )
+            keyframes = np.asarray(plan["finger_closure"].positions)[::-1]
+            if not all(
+                rig.closure_clear(data, a, b, query_budget=[4096])
+                for a, b in zip(keyframes, keyframes[1:])
+            ):
+                raise ValueError("ReleaseSweepCollision")
+        positions = [q]
+        fractions = np.linspace(previous_fraction, float(name != "clear_rim"), 21)[1:]
+        for delta, fraction in zip(np.linspace(previous, offset, 21)[1:], fractions):
+            pose = plan["palm_target"].copy()
+            pose[:3, 3] += delta
+            if np.any(turn):
+                rotation = Rotation.from_rotvec(fraction * turn)
+                pose[:3, :3] = rotation.as_matrix() @ pose[:3, :3]
+                pose[:3, 3] += rotation.apply(palm_offset) - palm_offset
+            next_q = ik.solve(pose @ inverse, q)
+            n = max(2, int(np.ceil(np.max(abs(next_q - q)) / 0.008)) + 1)
+            for joints, displacement, blend in zip(
+                np.linspace(q, next_q, n),
+                np.linspace(previous, delta, n),
+                np.linspace(previous_fraction, fraction, n),
+            ):
+                data.qpos[arm_q] = joints
+                data.qpos[rig.qadr] = rig.hand.expand(hand)
+                data.qpos[rig.object_start : rig.object_start + 3] = initial[:3]
+                payload_offset = delta_goal if name == "withdraw" else displacement
+                data.qpos[rig.object_start : rig.object_start + 3] += payload_offset
+                if np.any(turn):
+                    data.qpos[rig.object_start + 3 : rig.object_start + 7] = np.roll(
+                        (Rotation.from_rotvec(blend * turn) * start_object).as_quat(), 1
+                    )
+                mj.mj_forward(m, data)
+                if rig.blocked(data, allow_grasp=True):
+                    raise ValueError("PlacementPathCollision:" + name)
+                for c in data.contact:
+                    if set(c.geom) & rig.object_geoms and not set(c.geom) & rig.robot:
+                        if c.dist < -0.0001:
+                            raise ValueError("PayloadPathCollision:" + name)
+            positions.append(next_q)
+            q, previous, previous_fraction = next_q, delta, fraction
+        result[name] = time_path(positions, rig.velocity, minimum_total=1.2)
+    return result
+
+
+def execute_cases(rig, plan, output, candidate):
+    plan.update(placement_paths(rig, plan))
+    if not np.isclose(rig.model.body_subtreemass[rig.tool], plan.get("mass_kg", 0.05)):
+        raise ValueError("PayloadMassMismatch")
+    mj.mj_saveModel(rig.model, str(Path(output) / "arm.mjb"), None)
+    return [trial(rig, plan, output, candidate, close) for close in (True, False)]
+
+
+def trial(rig, plan, output, candidate, close, *, segment=None, continuation=None):
+    if segment not in (None, "pick", "place"):
+        raise ValueError("UnknownExecutionSegment")
+    m, d = rig.model, rig.data
+    arm_q = getattr(rig, "arm_q", slice(0, 7))
+    arm_ctrl = getattr(rig, "arm_ctrl", slice(0, 7))
+    limits = getattr(rig, "limits", ARM_LIMITS)
+    delta_goal = np.asarray(plan.get("transfer_xyz", [TRANSFER, 0.0, 0.0]))
+    if segment is None:
+        if hasattr(rig, "home"):
+            mj.mj_resetDataKeyframe(m, d, rig.home)
+        else:
+            mj.mj_resetData(m, d)
+    if segment is None and not hasattr(rig, "home"):
+        d.qpos[arm_q] = plan["transit"].positions[0]
+        d.qpos[rig.qadr] = rig.hand.expand(plan["opening"])
+        d.ctrl[arm_ctrl], d.ctrl[rig.drives] = d.qpos[arm_q], plan["opening"]
+    initial_hand = d.ctrl[rig.drives].copy()
+    mj.mj_forward(m, d)
+    gate = ContactExecution("C")
+    stages = [
+        ("settle", 0.25),
+        ("transit", plan["transit"].duration),
+        ("approach", plan["approach"].duration),
+        ("close", 0.55),
+        ("confirm", 0.501),
+        ("lift", plan["lift"].duration),
+        ("hold", 3.15),
+        ("carry", plan["carry"].duration if "carry" in plan else 0),
+        ("place", plan["place"].duration if "place" in plan else 0),
+        ("release", 0.62),
+        ("withdraw", plan["withdraw"].duration if "withdraw" in plan else 0),
+        ("settled", 0.45),
+    ]
+    if "clear_rim" in plan:
+        stages.insert(
+            next(i for i, item in enumerate(stages) if item[0] == "carry"),
+            ("clear_rim", plan["clear_rim"].duration),
+        )
+    if hasattr(rig, "receiver"):
+        stages.insert(
+            next(i for i, item in enumerate(stages) if item[0] == "release"),
+            ("support_confirm", 0.5),
+        )
+        stages[-1] = ("settled", 1.95)
+    if segment in ("pick", "place"):
+        split = next(i for i, pair in enumerate(stages) if pair[0] == "hold") + 1
+        stages = stages[:split] if segment == "pick" else stages[split:]
+    if sum(
+        np.ceil(seconds / m.opt.timestep) * m.opt.timestep for _, seconds in stages
+    ) > plan.get("timeout_s", float("inf")):
+        raise ValueError("TaskDurationExceeded")
+    rows = []
+    contacts = []
+    failure = None
+    reference = None
+    target = d.qpos[rig.object_start : rig.object_start + 3].copy() + delta_goal
+    goal_quat = None
+    if "transfer_rotation_vector" in plan:
+        start = Rotation.from_quat(np.roll(d.xquat[rig.tool], -1))
+        goal_quat = np.roll(
+            (Rotation.from_rotvec(plan["transfer_rotation_vector"]) * start).as_quat(),
+            1,
+        )
+
+    def sample(stage):
+        digits, support, load, depth, forbidden, records = contact_sample(
+            rig, len(rows)
+        )
+        forbidden += int(
+            rig.blocked(
+                d,
+                allow_grasp=stage not in ("settle", "transit", "approach"),
+                dynamic=True,
+            )
+        )
+        contacts.extend(records)
+        coupling = np.max(
+            abs(
+                d.qpos[rig.qadr][rig.hand.passive]
+                - d.qpos[rig.qadr][rig.hand.parents] * rig.hand.ratios
+            )
+        )
+        relative = d.xmat[rig.palm].reshape(3, 3).T @ (
+            d.xpos[rig.tool] - d.xpos[rig.palm]
+        )
+        inverse, rotation = np.empty(4), np.empty(4)
+        mj.mju_negQuat(inverse, d.xquat[rig.palm])
+        mj.mju_mulQuat(rotation, inverse, d.xquat[rig.tool])
+        obs = oracle(rig, records, relative, rotation, coupling, forbidden)
+        rows.append(
+            (
+                stage,
+                d.time,
+                d.qpos.copy(),
+                d.qvel.copy(),
+                d.ctrl.copy(),
+                digits,
+                support,
+                load,
+                depth,
+                forbidden,
+                coupling,
+                bottom_height(rig),
+                relative.copy(),
+                rotation.copy(),
+                obs.torque.copy(),
+                d.xpos[rig.palm].copy(),
+                int(d.warning.number.sum()),
+                d.xpos[rig.tool].copy(),
+            )
+        )
+        return obs
+
+    initial_obs = sample("hold" if segment == "place" else "settle")
+    initial_bottom = rows[-1][11]
+    initial_gap = min(
+        mj.mj_geomDistance(m, d, a, b, 0.7, None)
+        for a in rig.hand_geoms
+        for b in rig.object_geoms
+    )
+    if segment == "place":
+        reference = continuation["reference"]
+        initial_bottom = continuation["initial_bottom"]
+        target = plan["target_xyz"]
+        if (
+            rows[-1][5] < 2
+            or rows[-1][6] > 0.0001
+            or rows[-1][9]
+            or np.linalg.norm(initial_obs.relative - reference.relative) > 0.005
+            or abs(initial_obs.rotation @ reference.rotation)
+            < np.cos(np.deg2rad(15) / 2)
+        ):
+            failure = "ContactOrSlip"
+    elif initial_gap < 0.020:
+        failure = "InitialSeparation"
+    for stage, seconds in stages:
+        if failure:
+            break
+        stable_samples = 0
+        for i in range(int(np.ceil(seconds / m.opt.timestep))):
+            if segment == "place" and plan.get("lid_joint"):
+                joint = m.joint(plan["lid_joint"])
+                if joint.range[1] - d.qpos[joint.qposadr[0]] > np.deg2rad(5):
+                    failure = "LidOpeningRequired"
+                    break
+            if stage in (
+                "transit",
+                "approach",
+                "lift",
+                "clear_rim",
+                "carry",
+                "place",
+                "withdraw",
+            ):
+                d.ctrl[arm_ctrl] = plan[stage].at((i + 1) * m.opt.timestep)
+            if stage == "settle" and hasattr(rig, "home"):
+                t = min(1.0, (i + 1) * m.opt.timestep / seconds)
+                d.ctrl[rig.drives] = initial_hand + (
+                    plan["opening"] - initial_hand
+                ) * t * t * (3 - 2 * t)
+            if stage == "close" and close:
+                d.ctrl[rig.drives] = plan["finger_closure"].at(min(1.0, (i + 1) / 550))
+            if stage == "release":
+                d.ctrl[rig.drives] = plan["finger_closure"].at(
+                    max(0.0, 1.0 - (i + 1) / 620)
+                )
+            if segment is not None and np.any(
+                abs(d.ctrl[arm_ctrl] - rows[-1][4][arm_ctrl]) / m.opt.timestep
+                > rig.velocity + 1e-6
+            ):
+                d.ctrl[arm_ctrl] = rows[-1][4][arm_ctrl]
+                failure = "ArmCommandVelocity"
+                break
+            mj.mj_step(m, d)
+            mj.mj_forward(m, d)
+            obs = sample(stage)
+            row = rows[-1]
+            if (
+                row[8] > 0.002
+                or row[9]
+                or obs.coupling > 0.020
+                or max(abs(obs.torque)) > 4.000001
+            ):
+                failure = "CollisionOrDriveLimit"
+            elif d.warning.number.any() or not np.isfinite(d.qpos).all():
+                failure = "UnstableSimulation"
+            elif (
+                np.any(
+                    abs(d.qvel[getattr(rig, "arm_dofs", slice(0, 7))])
+                    > rig.hardware_velocity + 0.0001
+                )
+                or np.any(d.qpos[arm_q] < limits[:, 0] - 0.0001)
+                or np.any(d.qpos[arm_q] > limits[:, 1] + 0.0001)
+            ):
+                failure = "ArmLimit"
+            elif stage == "confirm":
+                gate.observe(1400 + i, obs)
+                failure = gate.abort
+                if gate.lift is not None:
+                    reference = obs
+                    break
+            elif stage in ("lift", "hold", "clear_rim", "carry", "place"):
+                if (
+                    row[5] < 2
+                    or np.linalg.norm(obs.relative - reference.relative) > 0.005
+                    or abs(np.dot(obs.rotation, reference.rotation))
+                    < np.cos(np.deg2rad(15) / 2)
+                ):
+                    failure = "ContactOrSlip"
+                if stage in ("hold", "clear_rim", "carry") and (
+                    row[11] - initial_bottom < 0.020 or row[6] > 0.0001
+                ):
+                    failure = "LiftOrSupport"
+            elif stage == "support_confirm":
+                stable_samples = (
+                    stable_samples + 1 if rig.landed(d, allow_hand=True) else 0
+                )
+                if stable_samples >= 50:
+                    break
+                if i + 1 >= int(np.ceil(seconds / m.opt.timestep)):
+                    failure = "ReceiverSupportTimeout"
+            elif stage == "settled" and hasattr(rig, "receiver"):
+                stable = (
+                    rig.landed(d)
+                    and (
+                        goal_quat is None
+                        or abs(d.xquat[rig.tool] @ goal_quat)
+                        >= np.cos(np.deg2rad(15) / 2)
+                    )
+                    and np.linalg.norm(d.qvel[rig.object_dofs]) <= 0.01
+                    and np.linalg.norm(row[-1] - target) <= 0.005
+                    and row[7] <= 0.0001
+                )
+                stable_samples = stable_samples + 1 if stable else 0
+                if i >= 449 and stable_samples >= 300:
+                    break
+                if i + 1 >= int(np.ceil(seconds / m.opt.timestep)):
+                    failure = "UnstableRelease"
+            elif stage == "settled" and i >= 150:
+                if (
+                    (hasattr(rig, "landed") and not rig.landed(d))
+                    or row[6] < 0.01
+                    or row[7] > 0.0001
+                    or np.linalg.norm(
+                        d.qvel[getattr(rig, "object_dofs", slice(-6, None))]
+                    )
+                    > 0.01
+                    or np.linalg.norm(row[-1] - target) > 0.005
+                ):
+                    failure = "UnstableRelease"
+            if failure:
+                break
+    keys = (
+        "phase",
+        "time_s",
+        "qpos",
+        "qvel",
+        "ctrl",
+        "digits",
+        "support_N",
+        "hand_N",
+        "depth_m",
+        "forbidden",
+        "coupling_rad",
+        "bottom_m",
+        "relative_m",
+        "relative_wxyz",
+        "hand_torque_nm",
+        "palm_m",
+        "warnings",
+        "object_xyz",
+    )
+    path = Path(output) / f"{candidate}-{'closed' if close else 'open'}.npz"
+    arrays = dict(zip(keys, map(np.asarray, zip(*rows))))
+    arrays["contacts"] = np.asarray(contacts).reshape(-1, 16)
+    arrays["initial_gap_m"] = np.array(initial_gap)
+    arrays["target_xyz"] = target
+    if goal_quat is not None:
+        arrays["target_wxyz"] = goal_quat
+    if hasattr(rig, "receiver"):
+        arrays.update(
+            receiver_geom=np.array(m.geom(rig.receiver).name),
+            object_body=np.array(m.body(rig.tool).name),
+            receiver_site=np.array(m.site(rig.interior).name),
+            object_joint=np.array(m.joint(m.body_jntadr[rig.tool]).name),
+        )
+    if "approach_outward" in plan:
+        arrays["approach_outward"] = plan["approach_outward"]
+    arrays["palm_target"] = plan["palm_target"]
+    arrays["forbidden_count"] = arrays.pop("forbidden")
+    np.savez_compressed(path, **arrays)
+    original_gates = []
+    if failure is None and segment != "place":
+        original_gates = check_original_gates(rig, arrays)
+        if original_gates:
+            failure = ",".join(original_gates)
+    if segment == "pick" and failure is None:
+        continuation.update(reference=reference, initial_bottom=initial_bottom)
+    return dict(
+        closed=close,
+        success=failure is None,
+        failure=failure,
+        final_phase=rows[-1][0],
+        samples=len(rows),
+        trace=path.name,
+        original_gate_failures=original_gates,
+    )
+
+
+def check_original_gates(rig, arrays):
+    phases = arrays["phase"]
+
+    def first(stage):
+        return int(np.flatnonzero(phases == stage)[0])
+
+    # State immediately before the first command in each phase.
+    indices = [first(stage) - 1 for stage in ("approach", "close", "lift", "hold")]
+    end = first("carry") if "carry" in phases else len(phases)
+    prefix = {k: v[:end] for k, v in arrays.items() if v.ndim and len(v) == len(phases)}
+    prefix["time_s"] = prefix["time_s"] - prefix["time_s"][0]
+    prefix["initial_gap_m"] = arrays["initial_gap_m"]
+    prefix["qpos"] = prefix["qpos"][:, getattr(rig, "arm_q", slice(0, 7))]
+    prefix["qvel"] = prefix["qvel"][:, getattr(rig, "arm_dofs", slice(0, 7))]
+    if "approach_outward" in arrays:
+        prefix["approach_outward"] = arrays["approach_outward"]
+    verdict = arm_verdict(
+        prefix, indices, rig.hardware_velocity, getattr(rig, "limits", ARM_LIMITS)
+    )
+    failures = list(verdict.failures)
+    scratch = mj.MjData(rig.model)
+    for idx, height in (
+        (indices[0], APPROACH),
+        (indices[1], 0.0),
+        (indices[3] + 130, LIFT),
+    ):
+        scratch.qpos[:] = arrays["qpos"][idx]
+        mj.mj_kinematics(rig.model, scratch)
+        err = pose_error(
+            scratch,
+            rig.palm,
+            phase_palm_target(
+                arrays["palm_target"],
+                height,
+                arrays.get("approach_outward") if idx == indices[0] else None,
+            ),
+        )
+        if np.linalg.norm(err[:3]) > 0.005 or np.linalg.norm(err[3:]) > 0.035:
+            failures.append("ArmPalmTracking")
+            break
+    if np.any(
+        abs(np.diff(arrays["ctrl"][:, getattr(rig, "arm_ctrl", slice(0, 7))], axis=0))
+        / 0.001
+        > rig.velocity + 1e-6
+    ):
+        failures.append("ArmCommandVelocity")
+    return failures

@@ -4,6 +4,10 @@
 
 实现等级包括 **已实现**、**部分实现**、**仅有接口**、**待开发**、**已废弃**。基线仍保留 V0.2 兼容入口，未发现本轮确认摘除的模块。实现等级与验收等级分别维护。
 
+比赛 Control 新增独立仿真监督进程，公开的工具集按方块、腕台和 C1 场景生成。注册项及调用输入见 [SYS-INT-01 工具清单](../SYS-INT-01.md)，验收跟踪见 [#56](https://github.com/kkbo99/skill/issues/56)。
+
+生活任务的共用技能与编排位于 `dexdemo/life.py`，流程 Mock 位于 `dexdemo/life_mock.py`，C1 后端位于 `dexdemo/simulation/life_c1.py`，移动底座位于 `dexdemo/simulation/mobile_base.py`，测试为 `tests/test_life.py`。见 [生活任务框架](../LIFE-00.md) 和 [#29](https://github.com/kkbo99/skill/issues/29)。
+
 表中 `task` 引用 [历史任务快照](../project/TASKS.md)，验收列反映该证据基线。后续变更在对应模块说明链接 [GitHub Issue](https://github.com/kkbo99/skill/issues)，实时任务状态与确认记录保存在 Issue。
 
 | id | name | implementation | source | api | io | dependencies | callers | tests | acceptance | evidence | task | issues |

@@ -52,6 +52,7 @@ class Control:
             journal = journal_dir / f"{config.mode}.sqlite"
         self.skills = Skills(self.gateway, self.hand, self.vision, config, journal)
         self.runtime = self.skills.runtime
+        self.verdict_args = {}
         self._log = None
         if log_dir:
             self._log = open(Path(log_dir) / f"control-{config.mode}-{time.strftime('%Y%m%d-%H%M%S')}.jsonl", "a", encoding="utf-8")
@@ -78,11 +79,33 @@ class Control:
                 self._log = None
 
     def call(self, op: str, args: dict | None = None, *, request_id=None) -> dict:
+        if op == "_mode":
+            return {"ok": True, "mode": self.config.mode}
         if op == "_begin_task":
-            return self.runtime.begin()
+            goal = (args or {}).get("verdict_tool", "verify_placement")
+            expected = {}
+            if isinstance(goal, dict) and set(goal) == {"name", "arguments"}:
+                goal, expected = goal["name"], goal["arguments"]
+            if (goal != "verify_placement" or not isinstance(expected, dict)
+                    or expected.keys() - {"label", "container"}
+                    or any(not isinstance(v, str) or not v for v in expected.values())):
+                return {"ok": False, "reason": "unsupported task verifier"}
+            with self.runtime.lock:
+                begun = self.runtime.begin()
+                if begun["ok"]:
+                    self.verdict_args = expected.copy()
+                return begun
         if op == "_verdict":
-            return {"ok": True, "mode": self.config.mode, "placement": self.skills.placement,
-                    "safety_stop": self.gateway.latched, "grasp_attempts": self.skills.attempts}
+            with self.runtime.lock:
+                placement = self.skills.placement
+                mismatch = bool(placement and any(placement[k] != v for k, v in self.verdict_args.items()))
+                ids = [placement["evidence_id"]] if placement else []
+                return {"ok": True, "mode": self.config.mode, "task_id": self.skills.task.task_id,
+                        "placement": None if mismatch else placement,
+                        "task_verified": bool(placement and not mismatch and not self.gateway.latched),
+                        "reason_code": "GoalArgumentMismatch" if mismatch else None,
+                        "failure_evidence_ids": ids if mismatch else [], "evidence_ids": [] if mismatch else ids,
+                        "safety_stop": self.gateway.latched, "grasp_attempts": self.skills.attempts}
         out = self.runtime.run(op, args, request_id=request_id, image=True)
         if self._log:
             record = {"time": time.time(), "mode": self.config.mode, "args": args, **out}

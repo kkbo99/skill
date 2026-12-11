@@ -1,0 +1,229 @@
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from dexdemo import competition_run
+from dexdemo.competition import CompetitionControl
+from dexdemo.life import MAX_FAILURES, MISSION, next_action
+from dexdemo.life_mock import LifeMock
+
+
+def play(session, limit=60):
+    """Run the shared ordering rule against a backend, as the scripted agent does."""
+    steps, scene = [], session.call("ObserveScene", {})["data"]["scene"]
+    while (step := next_action(scene)) is not None:
+        assert len(steps) < limit, steps
+        result = session.call(*step)
+        steps.append((*step, result["ok"]))
+        scene = result["data"]["scene"]
+    return steps, scene
+
+
+@pytest.fixture
+def mock(tmp_path):
+    made = []
+
+    def make(*faults):
+        made.append(LifeMock(tmp_path / str(len(made)), faults))
+        return made[-1]
+    yield make
+    for session in made:
+        session.close()
+
+
+def test_full_mission_in_required_order(mock):
+    steps, scene = play(mock())
+    names = [name for name, _, _ in steps]
+    # One move each to the waste, the tableware and the cloth, always right after a reach check.
+    moves = [i for i, name in enumerate(names) if name == "MoveBase"]
+    assert len(moves) == 3 and all(names[i - 1] == "CheckReach" for i in moves)
+    assert all(ok for *_, ok in steps) and not scene["failures"]
+    placed = [args["instance"] for name, args, _ in steps if name == "PlaceObject"]
+    assert set(placed[:2]) == {"milk_carton_1", "banana_peel_1"} and len(placed) == 6
+    assert [n for n in names if n not in ("CheckReach", "MoveBase")][-4:] == ["PickObject", "WipeSurface", "HangCloth", "VerifyMission"]
+
+
+@pytest.mark.parametrize("fault, missing", [
+    ("PickObject:bowl_1:9", {"bowl_1"}), ("PlaceObject:cup_1:9", {"cup_1"}),
+    ("MoveBase:plate_1:9", {"plate_1"}),
+    ("OpenLid:dry_waste_bin:9", {"milk_carton_1"}), ("WipeSurface:WipeSurface:9", {"table_clean"}),
+    ("HangCloth:HangCloth:9", {"cloth_hung", "hand_empty"}),
+    ("PickObject:cloth:9", {"table_clean", "cloth_hung"}),
+])
+def test_one_persistent_failure_leaves_the_rest_done_and_mission_unverified(mock, fault, missing):
+    session = mock(fault)
+    steps, scene = play(session)
+    assert steps[-1][0] == "VerifyMission" and not steps[-1][2]
+    goals = session.call("VerifyMission", {})["data"]["goals"]
+    assert {name for name, ok in goals.items() if not ok} == missing
+    assert max(scene["failures"].values()) == MAX_FAILURES
+
+
+def test_single_failure_is_retried_to_success(mock):
+    steps, scene = play(mock("PickObject:plate_1:1", "WipeSurface:WipeSurface:1"))
+    assert steps[-1] == ("VerifyMission", {}, True)
+    assert scene["failures"] == {"plate_1": 1, "WipeSurface": 1}
+
+
+def test_mock_rejects_physical_shortcuts(mock):
+    session = mock()
+    call = session.call
+    pick = {"instance": "milk_carton_1"}
+    place = {"instance": "milk_carton_1", "receiver": "dry_waste_bin"}
+    assert call("PlaceObject", place)["reason_code"] == "VerifiedPayloadRequired"
+    assert call("WipeSurface", {})["reason_code"] == "CleaningPrerequisitesIncomplete"
+    assert call("HangCloth", {})["reason_code"] == "NoVerifiedClothGrasp"
+    assert call("SkipItem", pick)["reason_code"] == "SkipRequiresFailure"
+    assert call("VerifyMission", {})["reason_code"] == "MissionIncomplete"
+    assert call("PickObject", pick)["reason_code"] == "OutOfReach"
+    assert call("MoveBase", pick)["reason_code"] == "ReachCheckRequired"
+    assert call("CheckReach", pick)["data"]["reach"] == "move" and call("MoveBase", pick)["ok"]
+    assert call("PickObject", pick)["ok"]
+    assert call("OpenLid", {"receiver": "dry_waste_bin"})["reason_code"] == "HandOccupied"
+    assert call("PlaceObject", {**place, "receiver": "wet_waste_bin"})["reason_code"] == "TaskReceiverMismatch"
+    assert call("PlaceObject", place)["reason_code"] == "LidOpeningRequired"
+    result = call("ObserveScene", {})
+    # The unreachable pick and the closed lid count against the item. Misordered calls do not.
+    assert result["data"]["scene"]["failures"].get("milk_carton_1") == 2
+    assert result["verification_level"] == "mock" and not result["verified"]
+
+
+@pytest.mark.parametrize("fault", ["Fly:cup_1:1", "PickObject:cup:1", "PickObject:cup_1:0", "PickObject:cup_1:1:maybe"])
+def test_invalid_fault_is_rejected(tmp_path, fault):
+    with pytest.raises(ValueError):
+        LifeMock(tmp_path, [fault])
+
+
+def test_control_blocks_motion_until_uncertain_hand_is_observed(tmp_path):
+    control = CompetitionControl(tmp_path, "life-mock", ["PickObject:cup_1:1:uncertain"])
+    try:
+        assert control.call("_begin_task")["ok"] and control.call("_mode")["mode"] == "mock"
+        pick = {"instance": "cup_1"}
+        assert control.call("CheckReach", pick)["ok"] and control.call("MoveBase", pick)["ok"]
+        assert not control.call("PickObject", pick)["ok"]
+        assert control.call("PickObject", pick)["reason_code"] == "SimulationStateUncertain"
+        assert control.call("_verdict")["safety_stop"]
+        assert control.call("ObserveScene")["data"]["scene"]["holding"] == "nothing"
+        assert not control.call("_verdict")["safety_stop"]
+        assert control.call("PickObject", pick)["ok"]
+        assert not control.call("_verdict")["task_verified"]
+        tools = {t["function"]["name"]: t["function"] for t in control.call("_competition_tools")["tools"]}
+        assert set(tools) == {"ObserveScene", "OpenLid", "PickObject", "PlaceObject", "WipeSurface",
+                              "HangCloth", "SkipItem", "CheckReach", "MoveBase", "VerifyMission", "safe_stop"}
+        assert "bowl_1" in tools["PickObject"]["parameters"]["properties"]["instance"]["enum"]
+        control.call("safe_stop", {"reason": "test"})
+        assert control.call("_verdict")["mode"] == "mock"
+        assert not control.call("ObserveScene")["ok"]
+    finally:
+        control.close()
+
+
+def test_faults_never_reach_a_physical_profile(tmp_path):
+    with pytest.raises(ValueError, match="life mock"):
+        CompetitionControl(tmp_path, "life-c1", ["PickObject:cup_1:1"])
+
+
+@pytest.mark.parametrize("extra, code", [([], 0), (["--fail", "PickObject:bowl_1:9"], 1)])
+def test_one_command_reports_the_control_verdict(tmp_path, capsys, extra, code):
+    argv = ["life-mock", "--driver", "scripted", "--output", str(tmp_path), *extra]
+    assert competition_run.main(argv) == code
+    result = json.loads(next(tmp_path.glob("agent-mock-*/result.json")).read_text())
+    assert result["all_tasks_verified"] is (code == 0) and result["mode"] == "mock"
+    assert result["turns"][0]["reason_code"] == (None if code == 0 else "MissionIncomplete")
+    scene = json.loads(next(tmp_path.glob("competition-*/mission.json")).read_text())
+    assert scene["clean"] and scene["cloth"]["hung"]
+    assert "[mock]" in capsys.readouterr().out
+
+
+def test_mock_rules_match_the_c1_scene():
+    if not os.environ.get("DEXDEMO_WORKER_C_ROOT"):
+        pytest.skip("C1 scene not configured")
+    from dexdemo.planning.wa37_c1_tasks import competition_tasks
+    actual, rules = competition_tasks(), json.loads(Path(MISSION).read_text())
+    assert {key: actual[key] for key in rules} == rules
+
+
+@pytest.mark.parametrize("shape", ['type="sphere" size=".1"', 'type="capsule" size=".1 .2" euler="0 90 0"',
+                                   'type="mesh" mesh="tri"'])
+def test_receiver_envelope_bounds_every_item_shape(shape):
+    mj = pytest.importorskip("mujoco")
+    import numpy as np
+    from dexdemo.planning.wa37_landing import receiver_envelope
+    model = mj.MjModel.from_xml_string(f"""<mujoco><asset>
+        <mesh name="tri" vertex="0 0 0 .3 0 0 0 .2 0 0 0 .1"/></asset><worldbody>
+        <site name="box" pos="1 0 0" size="1 1 1"/>
+        <body pos="1 .5 0"><geom name="item" {shape}/></body></worldbody></mujoco>""")
+    data = mj.MjData(model)
+    mj.mj_forward(model, data)
+    lower, upper = receiver_envelope(model, data, 0, {model.geom("item").id})
+    expected = {"sphere": ([-.1, .4, -.1], [.1, .6, .1]), "capsul": ([-.3, .4, -.1], [.3, .6, .1]),
+                'mesh" ': ([0, .5, 0], [.3, .7, .1])}[shape[6:12]]
+    np.testing.assert_allclose([lower, upper], expected, atol=1e-6)
+
+
+ROBOT = """<mujoco><compiler angle="radian"/><option timestep=".001"/><worldbody>
+    <geom name="wall" type="box" pos=".6 1.2 .5" size="1 .1 .5"/>
+    <body name="wy_torso" pos=".6 -.3 1.05"><geom name="plate" type="box" size=".1 .04 .04"/></body>
+    <body name="left_sdk_base" pos=".5 -.3 1.05"/><body name="right_sdk_base" pos=".7 -.3 1.05"/>
+    </worldbody><actuator/></mujoco>"""
+
+
+def mobile_model():
+    mj = pytest.importorskip("mujoco")
+    from xml.etree import ElementTree as ET
+    from dexdemo.simulation.mobile_base import add_mobile_base
+    xml = ET.fromstring(ROBOT)
+    add_mobile_base(xml)
+    return mj, mj.MjModel.from_xml_string(ET.tostring(xml, encoding="unicode"))
+
+
+def bare_base(mj, model):
+    """A MobileBase without an arm: driving and collision only."""
+    import numpy as np
+    from dexdemo.simulation.mobile_base import AXES, MobileBase
+    base = object.__new__(MobileBase)
+    joints = [model.joint(n) for n in AXES]
+    base.model, base.data = model, mj.MjData(model)
+    base.q = np.array([j.qposadr[0] for j in joints])
+    base.ctrl = np.array([model.actuator(n).id for n in AXES])
+    base.limits = np.array([j.range for j in joints])
+    base.speed = np.array([.25, .25, .5])
+    base.geoms = {model.geom("plate").id, model.geom("mobile_base_chassis").id}
+    mj.mj_forward(model, base.data)
+    return base
+
+
+def test_mobile_base_keeps_the_mounted_pose_and_drives_to_a_goal():
+    import numpy as np
+    mj, model = mobile_model()
+    base = bare_base(mj, model)
+    np.testing.assert_allclose(base.data.body("wy_torso").xpos, [.6, -.3, 1.05])
+    failure, stats = base.drive(base.route(np.array([-.4, .2, .6])))
+    assert failure is None and stats["final_error"] < .002
+    np.testing.assert_allclose(base.pose, [-.4, .2, .6], atol=.002)
+
+
+def test_mobile_base_refuses_a_blocked_goal_and_stops_on_contact():
+    import numpy as np
+    mj, model = mobile_model()
+    base = bare_base(mj, model)
+    goal = np.array([0., 1.5, 0.])
+    with pytest.raises(ValueError, match="PregraspCollision"):
+        base.route(goal)
+    failure, stats = base.drive(np.array([base.pose, goal]))
+    assert failure == "BaseCollision" and "wall" in stats["collision"]
+
+
+def test_preshape_keeps_the_validated_grip():
+    pytest.importorskip("mujoco")
+    from types import SimpleNamespace
+    from dexdemo.planning.arm_grasp import FingerClosure
+    from dexdemo.simulation.life_c1 import LifeC1
+    closure = FingerClosure((0., 1.), ((0.,) * 6, (1.,) * 6), tuple("abcdef"))
+    scene = SimpleNamespace(preshapes={"milk_carton_1": .3})
+    started = LifeC1.preshape(scene, "milk_carton_1", closure)
+    assert started.positions[-1] == closure.positions[-1] and started.channels == closure.channels
+    assert 0 < started.positions[0][0] < 1
+    assert LifeC1.preshape(scene, "plate_1", closure) is closure

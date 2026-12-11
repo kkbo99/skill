@@ -10,9 +10,12 @@ from dexdemo.skills import tool_schemas
 
 def main(socket_path: str) -> None:
     robot = Client(socket_path)
+    mode = robot.call("_mode")
+    if not mode.get("ok") or mode.get("mode") != "mock":      # MCP clients usually also have a shell: never real motion
+        sys.exit(f"the MCP entry serves the mock robot only: {mode}")
     begun = robot.call("_begin_task")
-    if begun.get("mode") != "mock":      # MCP clients usually also have a shell: never real motion
-        sys.exit(f"the MCP entry serves the mock robot only: {begun}")
+    if not begun.get("ok"):
+        sys.exit(f"unable to start mock task: {begun}")
     names = {t["name"] for t in tool_schemas()}
     for line in sys.stdin:
         request = json.loads(line)
