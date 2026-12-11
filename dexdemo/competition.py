@@ -123,6 +123,12 @@ class _CompetitionSession:
             if not isinstance(name, str) or name not in self.verifiers or name in normalized:
                 return failure("InvalidTaskVerifier")
             tool = (self.sim.registry.plugins.get(name) or self.planner.registry.plugins[name])
+            if name == "VerifyMission" and isinstance(expected, dict) and set(expected) <= {"goals"}:
+                try:
+                    self.sim.begin_mission(expected.get("goals"))
+                except (TypeError, ValueError):
+                    return failure("InvalidTaskVerifier")
+                expected = {}                 # the goals are fixed by the caller, not by the agent
             if not isinstance(expected, dict) or expected.keys() - tool.signature.parameters.keys():
                 return failure("InvalidTaskVerifier")
             normalized[name] = dict(expected)
@@ -142,6 +148,18 @@ class _CompetitionSession:
         evidence = [i for goal in self.goals for i in self.evidence.get(goal, [])]
         stop = self.sim.gw.latched or (
             "SimulationStateUncertain" if self.sim.world.holding == "unknown" else None)
+        if self.task_id and hasattr(self.sim, "judge"):
+            # Measured now. An earlier VerifyMission says nothing about the present scene.
+            judged = self.sim.judge()
+            passed = judged["complete"] and not stop
+            ids = [judged["evidence_id"]]
+            return dict(ok=True, mode=self.sim.mode, profile=self.profile, task_id=self.task_id,
+                        task_verified=passed, evidence_ids=ids if passed else [], placement=None,
+                        safety_stop=stop, grasp_attempts=self.attempts, goals=judged["goals"],
+                        progress=judged["progress"], evidence_level=judged["evidence_level"],
+                        record=judged["record"],
+                        **({} if passed else dict(reason_code=stop or "MissionIncomplete",
+                                                  failure_evidence_ids=ids)))
         passed = (bool(self.goals) and all(self.evidence.get(goal) for goal in self.goals)
                   and not stop)
         placement = passed and self.profile != "wrist" and self.default_goal in self.goals

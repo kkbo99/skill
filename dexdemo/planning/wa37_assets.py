@@ -8,6 +8,8 @@ import numpy as np
 
 from .wa37_geometry import Rejected, quaternion, vector
 
+HAND_FRICTION, SUPPORT_FRICTION = .8, 1.
+
 
 def _read_dish(instance, region, root):
     if instance not in ("plate_1", "bowl_1", "cup_1", "spoon_1", "milk_carton_1"):
@@ -67,7 +69,7 @@ def dish_fixture(asset_ref, object_pose, obstacles=(), *, root=None):
                          quat=numbers(np.roll(quaternion(object_pose["xyzw"]), 1)))
     ET.SubElement(body, "freejoint", name="tool_free")
     body.extend(geoms)
-    friction = min(float(g.get("friction", "1 .005 .0001").split()[0])
-                   for g in geoms if g.get("name") in current["contact_geoms"])
+    # The O6 collision source sets 4.0, which would win every unpaired contact. Use the frozen PHY-01 pair.
     return GraspScene(ET.tostring(tree, encoding="unicode"), tuple(current["contact_geoms"]),
-                      friction, tuple(obstacles))
+                      HAND_FRICTION, tuple(obstacles), support_friction=SUPPORT_FRICTION,
+                      independent_friction=True)

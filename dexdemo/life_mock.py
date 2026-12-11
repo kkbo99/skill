@@ -19,6 +19,7 @@ class LifeMock(LifeTools):
     """State-machine world for exercising the framework. It has no geometry and proves no physics."""
 
     mode = "mock"
+    evidence_level = "flow_only_no_physics"
 
     def __init__(self, output, faults=()):
         self.output = Path(output)
@@ -51,7 +52,13 @@ class LifeMock(LifeTools):
         self.faults[skill, target] = [int(count), bool(kind)]
 
     def measure(self):
-        return dict(at=dict(self.at), lids=dict(self.lids), clean=self.clean, cloth_hung=self.hung)
+        holding = self.world.holding
+        hand = None if holding == "unknown" else [self.world.tool_id] if holding == "object" else []
+        return dict(at=dict(self.at), lids=dict(self.lids), clean=self.clean, cloth_hung=self.hung,
+                    hand=hand, why={})
+
+    def snapshot(self):
+        return None                           # the measured state already is everything
 
     def resolve_hand(self):
         if self.world.holding == "unknown":

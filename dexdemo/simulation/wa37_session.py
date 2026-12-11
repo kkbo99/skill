@@ -9,8 +9,9 @@ import tempfile
 
 import mujoco as mj
 import numpy as np
+from scipy.spatial.transform import Rotation
 
-from dexdemo.planning.arm_ik import ArmIK
+from dexdemo.planning.arm_ik import ArmIK, inset
 from dexdemo.planning.wa37_c1_tasks import competition_tasks
 from dexdemo.planning.wa37_grasp import checked_entry, index_data, wrist_inputs
 from dexdemo.planning.wa37_landing import receiver_goals
@@ -170,6 +171,11 @@ class SimulationToolbox(Toolbox):
         """The finger motion for a pick. A scene may start it partly closed to clear neighbours."""
         return closure
 
+    def execute_pick(self, rig, plan, name, close, context):
+        return trial(
+            rig, plan, self.attempt, name, close, segment="pick", continuation=context
+        )
+
     def pick_object(self, *, instance, grasp_id=None):
         """Plan rigid C1 grasps or lift-verify a cloth pinch already present at the fingers."""
         diagnostic = dict(ik_seeds=0, pregrasp_ik=0)
@@ -212,26 +218,10 @@ class SimulationToolbox(Toolbox):
             )
             control = copy(rig)
             control.data = copy(self.data)
-            negative = trial(
-                control,
-                plan,
-                self.attempt,
-                "negative",
-                False,
-                segment="pick",
-                continuation={},
-            )
+            negative = self.execute_pick(control, plan, "negative", False, {})
             diagnostic["negative"] = negative
             context = {}
-            actual = trial(
-                rig,
-                plan,
-                self.attempt,
-                "pickup",
-                True,
-                segment="pick",
-                continuation=context,
-            )
+            actual = self.execute_pick(rig, plan, "pickup", True, context)
             diagnostic["trial"] = actual
             if not actual["success"]:
                 if actual["final_phase"] in ("close", "confirm", "lift", "hold"):
@@ -247,6 +237,41 @@ class SimulationToolbox(Toolbox):
             if self.data.time != start_time:
                 self.world.holding = "unknown"
             return outcome(str(exc), **diagnostic)
+
+    def landings(self, instance):
+        """Chosen world landings for a held item as (position, rotation), or None to search them."""
+        return None
+
+    def plan_placement(self, rig, pickup, landings, diag):
+        """A collision-free placement plan for the held object from the state in rig.data, or None."""
+        d = rig.data
+
+        def transform(body):
+            pose = np.eye(4)
+            pose[:3, :3], pose[:3, 3] = d.xmat[body].reshape(3, 3), d.xpos[body]
+            return pose
+
+        plan = dict(pickup, held_start=True, palm_target=transform(rig.palm))
+        now = transform(rig.tool)
+        if landings is None:
+            ik = ArmIK(self.model, inset(rig.limits), rig.palm, qpos=rig.arm_q,
+                       dofs=rig.arm_dofs, state=d.qpos)
+            goals = receiver_goals(rig, np.linalg.solve(now, plan["palm_target"]), ik, None, diag)
+        else:
+            goals = ((xyz, xyz - now[:3, 3], Rotation.from_matrix(r @ now[:3, :3].T).as_rotvec())
+                     for xyz, r in landings)
+        for target, offset, rotation in goals:
+            plan.update(
+                target_xyz=target,
+                transfer_xyz=offset,
+                transfer_rotation_vector=rotation,
+            )
+            try:
+                plan.update(placement_paths(rig, plan))
+                return plan
+            except ValueError as exc:
+                diag["rejections"].append(str(exc))
+        return None
 
     def place_object(self, *, instance, receiver):
         if self.rules["receiver_by_instance"].get(instance) != receiver:
@@ -268,29 +293,10 @@ class SimulationToolbox(Toolbox):
         ):
             return outcome("VerifiedPayloadRequired")
         _, _, rig, pickup, context = self.held
-        d = self.data
-        plan = dict(pickup, held_start=True, lid_joint=joint_name)
-
-        def transform(body):
-            pose = np.eye(4)
-            pose[:3, :3], pose[:3, 3] = d.xmat[body].reshape(3, 3), d.xpos[body]
-            return pose
-
-        plan["palm_target"] = transform(rig.palm)
-        relative = np.linalg.solve(transform(rig.tool), plan["palm_target"])
-        ik = ArmIK(self.model, rig.limits, rig.palm, qpos=rig.arm_q, dofs=rig.arm_dofs, state=d.qpos)
         diag = {"rejections": []}
-        for target, offset, rotation in receiver_goals(rig, relative, ik, None, diag):
-            plan.update(
-                target_xyz=target,
-                transfer_xyz=offset,
-                transfer_rotation_vector=rotation,
-            )
-            try:
-                plan.update(placement_paths(rig, plan))
-            except ValueError as exc:
-                diag["rejections"].append(str(exc))
-                continue
+        plan = self.plan_placement(rig, pickup, self.landings(instance), diag)
+        if plan is not None:
+            plan["lid_joint"] = joint_name
             result = trial(
                 rig,
                 plan,
