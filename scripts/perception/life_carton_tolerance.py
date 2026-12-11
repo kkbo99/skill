@@ -84,8 +84,9 @@ def attempt(job):
         moved = s.move_base(instance=CARTON)
         if not moved["ok"]:
             return done("failed", moved["reason_code"], "base")
-    _, item = s.grasp(CARTON)
-    entry = item["record"]
+    _, items = s.grasps(CARTON)
+    chosen = s.selected[CARTON]
+    entry = next(i["record"] for i in items if i["record"]["grasp_id"] == chosen)
     _, hand, _, closure, _ = wrist_inputs(entry)
     receiver = s.rules["receiver_by_instance"][CARTON]
     truth = copy(CompetitionRig(entry["asset_ref"], receiver, hand, live=(s.model, s.data)))

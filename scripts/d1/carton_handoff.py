@@ -106,12 +106,12 @@ class Handoff:
 
     def pick(self, side, receiver):
         rig, plan, failures = self.plan_pick(side, receiver, self.believed(side))
-        rig.data = self.data
-        stage = dict(stage=f"{side}_pick", variant=getattr(self, "variant", None))
+        stage = dict(stage=f"{side}_pick", variant=self.variant if plan else None)
         self.log["stages"].append(stage)
         if plan is None:
             stage.update(ok=False, reason="NoPlan", failures=failures)
             return None
+        rig.data = self.data
         plan["approach"] = settled(plan["approach"])
         control = copy(rig)
         control.data = copy(self.data)
