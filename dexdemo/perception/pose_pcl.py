@@ -58,3 +58,29 @@ def fit(points, kind, tolerance_m):
     if count < 0 or count > len(rows) or not 0 <= size.value <= len(coefficients):
         raise RuntimeError(f"Native PCL {kind} fit failed")
     return {"coefficients": coefficients[:size.value].tolist(), "indices": indices[:count].tolist()}
+
+
+def organized_edges(frame, measured, relative_step):
+    """Run native OrganizedEdgeBase on an H×W optical cloud including NaNs."""
+    if not np.isfinite(relative_step) or relative_step <= 0:
+        raise ValueError("relative depth step must be positive")
+    h, w = frame.depth_m.shape
+    if min(h, w) < 2 or w * h > np.iinfo(np.intc).max:
+        raise ValueError("invalid organized cloud dimensions")
+    if measured.dtype != bool or measured.shape != (h, w):
+        raise ValueError("expected aligned validity mask")
+    y, x = np.indices((h, w))
+    rays = np.stack((x, y, np.ones_like(x)), axis=-1) @ np.linalg.inv(frame.K).T
+    xyz = np.ascontiguousarray(rays * np.where(measured, frame.depth_m, np.nan)[..., None], np.float32)
+    try:
+        compute = library().dex_pcl_organized_edges
+    except AttributeError as exc:
+        raise PCLUnavailable("Rebuild the PCL bridge for OrganizedEdge support") from exc
+    compute.argtypes = [np.ctypeslib.ndpointer(np.float32, flags="C_CONTIGUOUS"),
+                        ctypes.c_int, ctypes.c_int, ctypes.c_float,
+                        np.ctypeslib.ndpointer(np.uintc, flags="C_CONTIGUOUS")]
+    compute.restype = ctypes.c_int
+    labels = np.empty((h, w), np.uintc)
+    if compute(xyz, w, h, relative_step, labels) != 0:
+        raise RuntimeError("native organized edge classification failed")
+    return labels

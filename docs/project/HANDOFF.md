@@ -2,11 +2,28 @@
 
 ## LIFE-00 生活任务框架
 
-分支 `feature/life-framework` 基于 `37894d1`。整任务编排、Mock 后端和 C1 后端入口见 [生活任务框架](../LIFE-00.md)，进度见 [#29](https://github.com/kkbo99/skill/issues/29)。C1 中牛奶盒已能先判断到达性、移动底座再抓取；下一步是其余物品的抓姿、持物放置和开盖。
+分支 `feature/life-framework` 见 [#57](https://github.com/kkbo99/skill/pull/57)。整任务编排、Mock 后端和 C1 后端入口见 [生活任务框架](../LIFE-00.md)，进度见 [#29](https://github.com/kkbo99/skill/issues/29)。C1 中牛奶盒已能先判断到达性、移动底座再抓取；下一步是其余物品的抓姿、持物放置和开盖。
 
 ## SYS-INT-01 集成分支
 
 工作分支 `integration/sys-int-01` 基于公开主线 `335763e`，合入 Worker A R7 的仿真与规划实现，并沿用主线的 Worker B 位姿契约。复现命令、输入、按任务拆分的验证结果与限制见 [运行与验收记录](../SYS-INT-01.md)。正式验收见 [#56](https://github.com/kkbo99/skill/issues/56)。
+
+## SEM-SPEC-04 G2-R1 交接
+
+冻结 C1 在 30/20 mm 两组测试凭据回放中导出同一只读盘子候选。原始占据冲突保留；表面覆盖与边界损失已独立量化。G1 外部批准、G3 在线时效待交接。[复算报告](../SEM-SPEC-04-G2-R1.md) · [#45](https://github.com/kkbo99/skill/issues/45)
+
+## SEM-SPEC-04 离线联调交接
+
+#45 已生成 22 条正式契约制品，在测试凭据下形成双视角盘子点云。占据冲突阻止规划导出，外部限定用途批准待交接。[复现命令和已知限制](../SEM-SPEC-04-Integration.md) · [Issue #45](https://github.com/kkbo99/skill/issues/45)
+
+## SEM-SPEC-06 实例关联交接
+
+原分区 Astra Box + SAM 3.1 经确定性实例关联，在旧 C1 保留 24 个正确 Mask、剔除 9 个额外候选。通用对照为 22/3/2，独立布局仍待验证。本轮实验、复算命令与失败边界见[实例回放报告](../SEM-SPEC-06-Instances.md)。状态以 [#53](https://github.com/kkbo99/skill/issues/53) 为准。
+
+## SEM-SPEC-06 首批 C1 交接
+
+Astra 的直接点、框定位和七个同候选复核已完成。Astra 框送入官方 SAM 3.1 后，24 个目标出现次数全部匹配，另有 9 个误检。精确率 72.7%，当前保留研究用途。公开实现继承 PR #52，受控包及费用凭据由 Worker B 保管，验收状态以 Issue 为准。[模块报告](../SEM-SPEC-06.md) · [Issue #53](https://github.com/kkbo99/skill/issues/53)
+
 
 从 [README](../../README.md) 进入。先读 [状态](STATUS.md)、[架构与数据流](../architecture/current.md) 和 [模块索引](../architecture/module-registry.md)，再按 [验收证据索引](reports.md) 打开各阶段报告。检查当前分支和工作区状态后运行 [文档校验](maintenance.md)。
 
@@ -41,3 +58,7 @@ CPU 场景几何增量完成双视角关联、任务体素、ObjectState 边界�
 ## POSE-SPEC-02
 
 研究基线 `7524a04` 的刚体几何算法和位姿证据基础设施获限定验收。八组历史和整改矩阵、公开分支复算边界及对接事项见 [签收记录](../evidence/review/pose46-acceptance.md)。OBJ/AFF、Worker A 与 Worker C 联调在 [#47](https://github.com/kkbo99/skill/issues/47) 跟踪。
+
+## OBJ-SPEC-01
+
+[#50](https://github.com/kkbo99/skill/issues/50) 的 [阶段研究记录与可运行复算命令](../evidence/review/obj50.md) 覆盖未知运动类型、表面与部件旁表、AFF 坐标适配、原生边界对照及冻结 C1 诊断。正式表面资格及柔性自由边仍待独立验证。Worker A/C 对接见 [#47](https://github.com/kkbo99/skill/issues/47)。

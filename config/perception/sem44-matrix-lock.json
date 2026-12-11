@@ -1,0 +1,30 @@
+{
+  "issue": 44,
+  "model_inputs": {
+    "batch.json": "289c4826fef428acb292cbba162785a8e34b1bb7c9a383a0a48c3373659a432d",
+    "rows.jsonl": "15a716b77730823fef560583e726787e16aaf829f162643e14ffa5e223407038"
+  },
+  "request_count": 227,
+  "distinct_rgb": 36,
+  "split_rows": {
+    "historical": 13,
+    "development": 76,
+    "prior_holdout": 72,
+    "worker_c": 22,
+    "independent": 44
+  },
+  "unscored_legacy_rows": 9,
+  "c1_original_build_manifest_sha256": "9f9f8de0fa74b51076ee057275fdcd74924040abbfcf717a83c760560ea1fa3c",
+  "simulation_camera_mapping": {
+    "00-fixed": "third_top",
+    "00-wrist": "third_oblique"
+  },
+  "cloth_color_supplement_sha256": {
+    "00-fixed.npz": "a44fe36f0c8cc18ea616f7457b1a030ee31590006359d3a0e76a38ec1ddd4804",
+    "00-wrist.npz": "d85b1e645dd4e54856cea1df9a033f06693b3f32503bed61692729e8ac69f858"
+  },
+  "threshold_mask_iou": 0.5,
+  "threshold_box_iou": 0.5,
+  "worker_c_scene_sha256": "e1d05d3ebed04962e07792f2522d6755d19e4e8995feb6d4e79a6c9618497cc1",
+  "key_sha256": "6a07c9e98c129f30b78de6d59fb9a15a83e89506eec23cd13cfc0bbe096503bb"
+}

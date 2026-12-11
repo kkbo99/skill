@@ -73,6 +73,29 @@ class ObjectState(Wire):
         return self
 
 
+class UnknownMotionState(Wire):
+    """Observation-only sidecar. The ARCH-01 1.0 planner accepts ObjectState only."""
+
+    schema_version: Literal["observed-state-1"] = "observed-state-1"
+    instance: Name
+    revision: Annotated[int, Field(ge=0)]
+    geometry_version: Name
+    observed_at_s: Annotated[float, Field(ge=0)]
+    kind: Literal["unknown"] = "unknown"
+    source: Literal["unknown"] = "unknown"
+    pose: None = None
+
+    def as_planning_state(self):
+        raise ValueError("unknown_motion_kind")
+
+
+def read_observed_state(data: dict) -> ObjectState | UnknownMotionState:
+    """A version discriminator cannot be dropped when decoding a newer wire record."""
+    if "schema_version" in data:
+        return UnknownMotionState.model_validate(data)
+    return ObjectState.model_validate(data)
+
+
 class AffordanceRegion(Wire):
     frame: Name
     region: Name

@@ -114,6 +114,7 @@ class ReconstructionSession:
         self._latest_rejection = None
         self._scene_owner = None
         self._instance_revision = None
+        self._object_publication: str | None = None
         self._pose_publications: dict[str, str] = {}
         self._admitted_views: list[_AdmittedSceneView] = []
         self._points = EMPTY

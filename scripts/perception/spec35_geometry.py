@@ -76,6 +76,20 @@ def validate_graph(graph, pair):
         raise ValueError("graph does not bind to the Open3D fixture observation")
 
 
+def novel_disposition(graph, camera, local_id):
+    """Read both frozen SPEC-35 rejections and observation-only OBJ-SPEC-01 nodes."""
+    for node in graph["nodes"]:
+        if (camera, local_id) in zip(node["views"], node["view_ids"]):
+            if node["label"] != "novel" or node["state"]["kind"] != "unknown":
+                raise ValueError("unknown fixture unexpectedly acquired a declared object type")
+            return "observed_unknown_kind"
+    for row in graph["rejections"]:
+        if ((row.get("camera"), row.get("local_id")) == (camera, local_id)
+                or local_id in row.get("local_ids", ())):
+            return row["reason"]
+    raise ValueError("missing novel fixture disposition")
+
+
 def standalone(capture, fixture, replay, output):
     output.mkdir(parents=True, exist_ok=False)
     rows = []
@@ -113,14 +127,13 @@ def standalone(capture, fixture, replay, output):
                     continue
                 frame = observations[role]
                 cloud = filtered_surface(frame, item.mask)
-                rejected = any(row.get("camera") == role and row.get("local_id") == item.local_id
-                               and row["reason"] == "undeclared_kind" for row in graph["rejections"])
-                if not rejected:
-                    raise ValueError("unknown fixture unexpectedly acquired a declared object type")
+                disposition = novel_disposition(graph, role, item.local_id)
                 report["frames"][role]["novel_fixture"] = {
                     "mask_pixels": int(item.mask.sum()), "visible_points": len(cloud.xyz_m),
                     "valid_normals": int(np.isfinite(cloud.normals).all(axis=1).sum()),
-                    "semantic_rejection": "undeclared_kind"}
+                    "semantic_rejection": None if disposition == "observed_unknown_kind" else disposition}
+                if disposition == "observed_unknown_kind":
+                    report["frames"][role]["novel_fixture"]["disposition"] = disposition
                 artifact(output / case / f"{prefix}-{role}-novel.npz",
                          xyz_m=cloud.xyz_m, normals=cloud.normals, uv=cloud.uv)
         for match in graph["stereo"]:

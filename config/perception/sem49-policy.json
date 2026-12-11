@@ -1,0 +1,13 @@
+{
+  "version": "sem49-development-1",
+  "baseline": "7f8a89fa24bfbd877ff1c8d1bd7bd3d06114660b",
+  "matrix_sha256": "289c4826fef428acb292cbba162785a8e34b1bb7c9a383a0a48c3373659a432d",
+  "targets": {"instance_precision": 0.9, "instance_recall": 0.85, "splits": ["unified_scene", "fresh_worker_c_holdout"]},
+  "review_gate": {"min_correct_retention": 0.98, "max_fp_retention": 0.5, "on_failure": "diagnostic_only"},
+  "point_gate": {"minimum_new_tp": 1, "max_lost_tp": 0, "max_new_fp_per_new_tp": 0.25},
+  "limits": {"locator": 2, "segmenter": 8, "reviewer": 4, "generated_tokens": 1280, "visual_tokens": 32768, "pixels": 33554432, "recovery_rounds": 1, "observation_requests": 1, "timeout_s": 60, "peak_gpu_bytes": 34359738368},
+  "ordering": "stable proposal-generation order; retain all budget-rejected entries",
+  "mask_iou": 0.5,
+  "duplicate_iou": 0.8,
+  "automatic_motion": false
+}

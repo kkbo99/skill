@@ -23,3 +23,7 @@
 ## POSE-SPEC-02
 
 公开刚体几何候选、局部位姿证据验证、完整 Mask 边界观测和严格矩阵复算。已确认的限定范围见 [#46](https://github.com/kkbo99/skill/issues/46)。
+
+## OBJ-SPEC-01
+
+增加未知运动类型旁表、只读模型与部件证据、实测 AFF 坐标适配和柔性轮廓对照。C1 重复 skin 上传诊断及原始失败的复算见 [#50 阶段记录](../evidence/review/obj50.md)。

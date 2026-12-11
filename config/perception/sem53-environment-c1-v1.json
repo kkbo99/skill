@@ -1,0 +1,28 @@
+{
+  "version": "sem53-environment-c1-v1",
+  "layout": "worker_c_c1",
+  "task_queries": [
+    "plate",
+    "flat dish used to serve a meal",
+    "trash can",
+    "garbage bin lid",
+    "the hinged cover that closes the waste container",
+    "banana peel",
+    "discarded skin of a banana",
+    "dishcloth",
+    "fabric used to wipe the table",
+    "scissors",
+    "a striped oven mitt"
+  ],
+  "table_zones": "This is a post-meal cleanup competition table. From the robot side facing the table, the rear left is the tableware storage zone, the rear right is the waste disposal zone, the front left is the crumb zone, and the front right has areas for the cleaning cloth and its rack. Directions refer to the table frame. Combine visible structure with zone context. Objects can move. When appearance conflicts with the zone or the view does not establish the zone, preserve uncertainty.",
+  "views": {
+    "fixed": {
+      "use_table_zones": true,
+      "guidance": "Use table-frame directions only when the visible geometry establishes the frame. A zone alone is never evidence that a target exists."
+    },
+    "wrist": {
+      "use_table_zones": false,
+      "guidance": "This is a wrist camera view of a post-meal cleanup table. Its orientation can change. Use visible features for presence and position. Without an established table frame, preserve uncertainty."
+    }
+  }
+}
