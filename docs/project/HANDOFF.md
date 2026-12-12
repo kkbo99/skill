@@ -8,6 +8,8 @@
 
 分支 `feature/life-framework` 见 [#57](https://github.com/kkbo99/skill/pull/57)。整任务编排、Mock 后端和 C1 后端入口见 [生活任务框架](../LIFE-00.md)，进度见 [#29](https://github.com/kkbo99/skill/issues/29)。C1 中牛奶盒已能先判断到达性、移动底座再抓取；下一步是其余物品的抓姿、持物放置和开盖。
 
+牛奶盒感知在工作分支 `work/life-perception-shadow`，结果与限制见 [牛奶盒感知](../LIFE-00-carton-perception.md)。同分支的固定双 D1 左抓右接仿真见 [双 D1 左抓右接](../LIFE-00-d1-handoff.md)；下一步是抹布交接和餐具。
+
 ## SYS-INT-01 集成分支
 
 工作分支 `integration/sys-int-01` 基于公开主线 `335763e`，合入 Worker A R7 的仿真与规划实现，并沿用主线的 Worker B 位姿契约。复现命令、输入、按任务拆分的验证结果与限制见 [运行与验收记录](../SYS-INT-01.md)。正式验收见 [#56](https://github.com/kkbo99/skill/issues/56)。
