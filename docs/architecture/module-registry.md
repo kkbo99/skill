@@ -8,6 +8,8 @@
 
 生活任务的共用技能与编排位于 `dexdemo/life.py`，流程 Mock 位于 `dexdemo/life_mock.py`，C1 后端位于 `dexdemo/simulation/life_c1.py`，移动底座位于 `dexdemo/simulation/mobile_base.py`，控制接口位于 `dexdemo/manipulation.py`，MuJoCo 适配器位于 `dexdemo/adapters/mujoco.py`，测试为 `tests/test_life.py`。见 [生活任务框架](../LIFE-00.md) 和 [#29](https://github.com/kkbo99/skill/issues/29)。
 
+牛奶盒位姿估计位于 `dexdemo/perception/known_pose.py`，双 D1 仿真位于 `dexdemo/simulation/d1_dual.py`，测试为 `tests/test_known_pose.py` 与 `tests/test_d1_dual.py`。两者尚未接入 `life-c1`，见 [牛奶盒感知](../LIFE-00-carton-perception.md) 和 [双 D1 左抓右接](../LIFE-00-d1-handoff.md)。
+
 表中 `task` 引用 [历史任务快照](../project/TASKS.md)，验收列反映该证据基线。后续变更在对应模块说明链接 [GitHub Issue](https://github.com/kkbo99/skill/issues)，实时任务状态与确认记录保存在 Issue。
 
 | id | name | implementation | source | api | io | dependencies | callers | tests | acceptance | evidence | task | issues |

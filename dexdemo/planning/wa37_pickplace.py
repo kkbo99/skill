@@ -272,7 +272,7 @@ def plan_grasp(
     diagnostic["placement_paths"] = []
     scratch.qpos[:] = rig.data.qpos
     errors = []
-    for seed in [q0, *rng.uniform(*rig.limits.T, (3, 7))]:
+    for seed in [q0, *rng.uniform(*rig.limits.T, (getattr(rig, "ik_restarts", 3), len(rig.limits)))]:
         try:
             diagnostic["ik_seeds"] += 1
             pre = solve(APPROACH, seed, True)
