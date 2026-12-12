@@ -12,7 +12,7 @@
 
 ## HW-D1-01 D1 真机只读接入
 
-新增 `dexdemo/adapters/d1.py`，注入已初始化的 D1 SDK 对象，只读臂、头关节和手的归一化值，不调用任何运动接口。证据等级仅 Mock。真机读数、运动授权、RealSense 与标定待做。见 [只读接入](../HW-D1-01.md) 和 [#63](https://github.com/kkbo99/skill/issues/63)。
+新增 `dexdemo/adapters/d1.py`，注入已初始化的 D1 SDK 对象，只读臂、头关节和手的归一化值，不调用任何运动接口。真机是 D1 Plus（教育版产品线），限位默认按教育版 URDF；双 D1 仿真仍用普通版几何。证据等级仅 Mock。真机读数、运动授权、RealSense 与标定待做。见 [只读接入](../HW-D1-01.md) 和 [#63](https://github.com/kkbo99/skill/issues/63)。
 
 ## SYS-INT-01 集成分支
 

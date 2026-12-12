@@ -3,7 +3,7 @@ import math
 
 import pytest
 
-from dexdemo.adapters.d1 import ARM, LIMITS, D1SDKAdapter
+from dexdemo.adapters.d1 import ARM, DEFAULT_EDITION, LIMITS, D1SDKAdapter
 
 # Head first, as an order the adapter must not assume.
 NAMES = ["joint_7_head_yaw", "joint_8_head_pitch", *ARM]
@@ -53,6 +53,7 @@ def test_reads_by_name_and_never_moves():
     assert frame.sim_positions() == pytest.approx({f"right_j{n}": 0.1 * (n + 1) for n in range(1, 7)})
     assert frame.hand == (0.0, 0.2, 0.4, 0.6, 0.8, 1.0)
     assert frame.out_of_limits == () and frame.device_stamp is None
+    assert frame.edition == reader.edition == DEFAULT_EDITION == "edu"
     assert frame.received_at >= frame.started_at
     assert arm.calls == [] and hand.calls == []
     assert not any(hasattr(reader, name) for name in MOTION | {"execute", "stop"})
@@ -120,11 +121,24 @@ def test_rejects_bad_hand_readings(value):
         D1SDKAdapter(HeadArm(), hand, "right").read()
 
 
-def test_flags_out_of_limit_readings():
+@pytest.mark.parametrize("edition", sorted(LIMITS))
+def test_flags_out_of_limit_readings(edition):
+    limits = LIMITS[edition]
     arm, hand = HeadArm(), Hand()
     arm.q = [0.0] * 8
-    arm.q[NAMES.index("joint_5")] = LIMITS["joint_5"][1] + 0.05
-    arm.q[NAMES.index("joint_3")] = LIMITS["joint_3"][0] - 0.005   # inside the noise allowance
+    arm.q[NAMES.index("joint_5")] = limits["joint_5"][1] + 0.05
+    arm.q[NAMES.index("joint_3")] = limits["joint_3"][0] - 0.005   # inside the noise allowance
     hand.value = [0.0, 0.0, 1.2, 0.0, 0.0, -0.5]
-    frame = D1SDKAdapter(arm, hand, "right").read()
-    assert frame.out_of_limits == ("joint_5", "hand_2", "hand_5")
+    frame = D1SDKAdapter(arm, hand, "right", edition).read()
+    assert frame.out_of_limits == ("joint_5", "hand_2", "hand_5") and frame.edition == edition
+
+
+def test_edition_decides_the_limits():
+    arm = HeadArm()
+    arm.q = [0.0] * 8
+    arm.q[NAMES.index("joint_1")] = 2.0          # inside EDU +-150 deg, outside standard +-90 deg
+    arm.q[NAMES.index("joint_8_head_pitch")] = 1.2  # outside EDU +-60 deg, inside standard +-75 deg
+    assert D1SDKAdapter(arm, Hand(), "right").read().out_of_limits == ("joint_8_head_pitch",)
+    assert D1SDKAdapter(arm, Hand(), "right", "standard").read().out_of_limits == ("joint_1",)
+    with pytest.raises(ValueError):
+        D1SDKAdapter(arm, Hand(), "right", "plus")
