@@ -73,6 +73,6 @@ python -m pytest -q tests/test_hand_grasp.py
 | 抹布 | 10 085 | 0 | 0 | 捏不住、穿透超限、指尖碰桌 |
 | 勺（bonus，赛事未列） | 53 653 | 0 | 0 | 柄边接触法线上倾约 30°，近摩擦锥边界，食指驱动饱和，抬至约 25 mm 后滑脱 |
 
-试抓次数为完整物理 rollout 数，不含反解阶段被拒的提议。碗、盘的通过抓姿按 8 个朝向写入库副本 `/root/rivermind-data/more-grasps/library`（原库只读未动）：碗 35 条 Validated、5 条 PhysicalGateFailed；盘两种手势各 4 条 Validated、4 条 PhysicalGateFailed（部分朝向在门槛处失败）。香蕉皮、抹布为软体模型，未改共享物理文件，不能入库。开盖不是抓握，结果只存搜索输出，不入抓姿库。
+试抓次数为完整物理 rollout 数，不含反解阶段被拒的提议。碗、盘的通过抓姿按 8 个朝向写入库副本 `/root/rivermind-data/more-grasps/library`（原库只读未动）：碗 35 条 Validated、5 条 PhysicalGateFailed；盘两种手势各 4 条 Validated、4 条 PhysicalGateFailed（部分朝向在门槛处失败）。注意验证范围不同：五位置复验（名义与 X、Y 各 ±2 mm）只对原始朝向的抓姿跑过，碗 5 条、盘 2 条。其余朝向是 `hand_grasp_publish.py --turns 8` 绕竖直轴转出的副本，只经过库自带的 `validate_grasp`，没有跑 ±2 mm 复验。[#65](https://github.com/kkbo99/skill/issues/65) 在原握力下对这 43 条 Validated 补测了 ±2 mm 五位置，26 条通过，未通过的 17 条都是旋转副本，主要原因是偏移后手的初始位置离物体太近。使用时应以五位置复验结果为准。香蕉皮、抹布为软体模型，未改共享物理文件，不能入库。开盖不是抓握，结果只存搜索输出，不入抓姿库。
 
 盘的数值滑移诊断：旧候选 noslip 0 时 0/24、5 时 14/24 过名义条件；新候选在 noslip 0（原门槛）下已有完整通过，未改验收条件。开盖为非抓握，桶盖与桶壁齐平、间隙 1 mm，无法从下勾起。张手/离开 30 mm 负对照均未开盖或未抓起。
