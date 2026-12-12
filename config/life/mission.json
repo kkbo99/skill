@@ -8,6 +8,7 @@
     "cup_1": "storage_box_blue",
     "spoon_1": "storage_box_blue"
   },
+  "optional": ["spoon_1"],
   "bin_lid_joints": {
     "dry_waste_bin": "dry_waste_bin_hinge",
     "wet_waste_bin": "wet_waste_bin_hinge"

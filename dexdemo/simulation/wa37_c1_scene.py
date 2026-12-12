@@ -79,4 +79,8 @@ def competition_model(scene, version, mobile_base=False):
     xml = competition_xml(scene, version, mobile_base)
     m = mj.MjModel.from_xml_string(ET.tostring(xml, encoding="unicode"))
     m.opt.timestep = 0.001
+    if mobile_base:
+        # Soft contacts let a held object creep far inside the friction cone, which drains the grip.
+        # This removes the creep and leaves the friction limit itself unchanged.
+        m.opt.noslip_iterations = 5
     return m

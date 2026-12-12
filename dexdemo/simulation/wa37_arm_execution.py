@@ -14,6 +14,8 @@ from .grasp_scene import APPROACH, LIFT
 from .grasp_validation import bottom_height, contact_sample
 
 TRANSFER = 0.070
+# A held object is lowered from above to below where the floor is believed to be, until it pushes back.
+LOWER_M, LOWER_SPEED, TOUCH_N = 0.008, 0.006, 5.0
 
 
 def placement_paths(rig, plan):
@@ -61,9 +63,20 @@ def placement_paths(rig, plan):
             ("carry", delta_goal + [0.0, 0.0, clearance], plan["grip"]),
             *steps[1:],
         )
+    if held:
+        up = np.array([0.0, 0.0, LOWER_M])
+        carried = [s for s in steps if s[0] not in ("place", "withdraw")]
+        steps = (*carried, ("place", delta_goal + up, plan["grip"]),
+                 ("lower", delta_goal - up, plan["grip"]), steps[-1])
     for name, offset, hand in steps:
         if name == "withdraw":
-            data.qpos[arm_q] = q
+            if held:
+                # The hand opens near the believed floor, then backs up the way it came.
+                lowered = result["lower"].positions
+                data.qpos[arm_q] = lowered[10]
+                q, previous = lowered[0], delta_goal + up
+            else:
+                data.qpos[arm_q] = q
             data.qpos[rig.object_start : rig.object_start + 3] = (
                 initial[:3] + delta_goal
             )
@@ -77,6 +90,15 @@ def placement_paths(rig, plan):
                 for a, b in zip(keyframes, keyframes[1:])
             ):
                 raise ValueError("ReleaseSweepCollision")
+            if held:
+                for joints in lowered[:11]:
+                    data.qpos[arm_q] = joints
+                    data.qpos[rig.qadr] = rig.hand.expand(hand)
+                    mj.mj_kinematics(m, data)
+                    mj.mj_comPos(m, data)
+                    mj.mj_collision(m, data)
+                    if rig.blocked(data, allow_grasp=True):
+                        raise ValueError("PlacementPathCollision:raise")
         positions = [q]
         fractions = np.linspace(previous_fraction, float(name != "clear_rim"), 21)[1:]
         for delta, fraction in zip(np.linspace(previous, offset, 21)[1:], fractions):
@@ -105,16 +127,29 @@ def placement_paths(rig, plan):
                 mj.mj_kinematics(m, data)
                 mj.mj_comPos(m, data)
                 mj.mj_collision(m, data)
-                if rig.blocked(data, allow_grasp=True):
+                below = name == "lower" and displacement[2] < delta_goal[2] - 1e-9
+                if rig.blocked(data, allow_grasp=True) and not below:
                     raise ValueError("PlacementPathCollision:" + name)
                 for c in data.contact:
+                    if below:             # pressing into the believed floor is the point
+                        break
                     if set(c.geom) & rig.object_geoms and not set(c.geom) & rig.robot:
                         if c.dist < -0.0001:
                             raise ValueError("PayloadPathCollision:" + name)
             positions.append(next_q)
             q, previous, previous_fraction = next_q, delta, fraction
-        result[name] = time_path(positions, rig.velocity, minimum_total=1.2)
+        result[name] = time_path(positions, rig.velocity, minimum_total=(
+            2 * LOWER_M / LOWER_SPEED if name == "lower" else 1.2))
     return result
+
+
+def vertical_load(rig):
+    """Vertical force on the palm, estimated from the arm's own joint positions and torques, in N."""
+    m, d = rig.model, rig.data
+    linear, angular = np.zeros((3, m.nv)), np.zeros((3, m.nv))
+    mj.mj_jacBody(m, d, linear, angular, rig.palm)
+    jacobian = np.vstack((linear, angular))[:, rig.arm_dofs]
+    return float((np.linalg.pinv(jacobian.T) @ d.qfrc_actuator[rig.arm_dofs])[2])
 
 
 def execute_cases(rig, plan, output, candidate):
@@ -350,6 +385,13 @@ def trial(rig, plan, output, candidate, close, *, segment=None, continuation=Non
             ("support_confirm", 0.5),
         )
         stages[-1] = ("settled", 1.95)
+    if "lower" in plan:
+        def insert(before, *new):
+            at = next(i for i, item in enumerate(stages) if item[0] == before)
+            stages[at:at] = new
+        insert("support_confirm", ("hover", 0.5), ("lower", plan["lower"].duration))
+        insert("withdraw", ("raise", plan["lower"].duration))
+    lowered, loads = 0.0, []
     if segment in ("pick", "place"):
         split = next(i for i, pair in enumerate(stages) if pair[0] == "hold") + 1
         stages = stages[:split] if segment == "pick" else stages[split:]
@@ -393,6 +435,8 @@ def trial(rig, plan, output, candidate, close, *, segment=None, continuation=Non
         if failure:
             break
         stable_samples = 0
+        if stage == "raise":
+            seconds = lowered
         for i in range(int(np.ceil(seconds / m.opt.timestep))):
             if segment == "place" and plan.get("lid_joint"):
                 joint = m.joint(plan["lid_joint"])
@@ -406,9 +450,12 @@ def trial(rig, plan, output, candidate, close, *, segment=None, continuation=Non
                 "clear_rim",
                 "carry",
                 "place",
+                "lower",
                 "withdraw",
             ):
                 d.ctrl[arm_ctrl] = plan[stage].at((i + 1) * m.opt.timestep)
+            if stage == "raise":
+                d.ctrl[arm_ctrl] = plan["lower"].at(max(0.0, lowered - (i + 1) * m.opt.timestep))
             if stage == "settle" and hasattr(rig, "home"):
                 t = min(1.0, (i + 1) * m.opt.timestep / seconds)
                 d.ctrl[rig.drives] = initial_hand + (
@@ -440,7 +487,7 @@ def trial(rig, plan, output, candidate, close, *, segment=None, continuation=Non
                 if gate.lift is not None:
                     reference = obs
                     break
-            elif stage in ("lift", "hold", "clear_rim", "carry", "place"):
+            elif stage in ("lift", "hold", "clear_rim", "carry", "place", "hover", "lower"):
                 failure = held_failure(row, obs, reference, initial_bottom, stage)
             elif stage == "support_confirm":
                 stable_samples = (
@@ -481,6 +528,12 @@ def trial(rig, plan, output, candidate, close, *, segment=None, continuation=Non
                     failure = "UnstableRelease"
             if failure:
                 break
+            if stage == "hover":
+                loads.append(vertical_load(rig))
+            elif stage == "lower":
+                lowered = (i + 1) * m.opt.timestep
+                if np.mean(loads[-100:]) - vertical_load(rig) > TOUCH_N:
+                    break
     path = Path(output) / f"{candidate}-{'closed' if close else 'open'}.npz"
     arrays = recorder.arrays()
     arrays["initial_gap_m"] = np.array(initial_gap)
