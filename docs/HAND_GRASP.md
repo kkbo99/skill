@@ -59,3 +59,20 @@ python -m scripts.hand_grasp_verify logs/hand_grasp cup_1
 python -m scripts.hand_grasp_publish logs/hand_grasp/verify/cup_1.json --turns 8
 python -m pytest -q tests/test_hand_grasp.py
 ```
+
+## 手势补充（#37，未提交，证据等级 Oracle 腕台 MuJoCo 仿真）
+
+新增 `scripts/hand_grasp_gestures.py`（指尖反解选接触点，按“承力手指、拇指对向、掌倾角”分组保留各手势最优）、`scripts/hand_lid_search.py`（开盖推压）、`scripts/hand_soft_search.py`（香蕉皮、抹布）。`hand_grasp_search.rollout` 增加承力手指数加分。入库门槛、摩擦与力矩上限未改。
+
+| 物品 | 仿真试抓次数 | 复验通过 / 复验 | 不同手势 | 主要失败 |
+| --- | ---: | ---: | ---: | --- |
+| 碗 | 18 053 | 10 / 112 | 5 种，全为三指承力 | 驱动峰值 ≥3.6 N·m、松手偏移 >5 mm |
+| 盘 | 22 978 | 2 / 35 | 2 种（拇指+食指捏沿，拇指在内/外） | 保持中滑落、±2 mm 偏移碰撞 |
+| 开盖（干/湿桶） | 3 300 / 3 300 | 59 / 60、59 / 60 | 前沿与侧面推压，1–4 指，掌转 0–90° | 一例 ±2 mm 偏移未开到 85° |
+| 香蕉皮 | 6 484 | 0 | 0 | 捏不住（LostPinch）、指尖碰桌、穿透超限 |
+| 抹布 | 10 085 | 0 | 0 | 捏不住、穿透超限、指尖碰桌 |
+| 勺（bonus，赛事未列） | 53 653 | 0 | 0 | 柄边接触法线上倾约 30°，近摩擦锥边界，食指驱动饱和，抬至约 25 mm 后滑脱 |
+
+试抓次数为完整物理 rollout 数，不含反解阶段被拒的提议。碗、盘的通过抓姿按 8 个朝向写入库副本 `/root/rivermind-data/more-grasps/library`（原库只读未动）：碗 35 条 Validated、5 条 PhysicalGateFailed；盘两种手势各 4 条 Validated、4 条 PhysicalGateFailed（部分朝向在门槛处失败）。香蕉皮、抹布为软体模型，未改共享物理文件，不能入库。开盖不是抓握，结果只存搜索输出，不入抓姿库。
+
+盘的数值滑移诊断：旧候选 noslip 0 时 0/24、5 时 14/24 过名义条件；新候选在 noslip 0（原门槛）下已有完整通过，未改验收条件。开盖为非抓握，桶盖与桶壁齐平、间隙 1 mm，无法从下勾起。张手/离开 30 mm 负对照均未开盖或未抓起。
