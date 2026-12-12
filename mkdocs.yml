@@ -79,6 +79,7 @@ nav:
       - 杯碗误差测试: SKILL_ROBUSTNESS.md
       - 牛奶盒感知: LIFE-00-carton-perception.md
       - 双 D1 左抓右接: LIFE-00-d1-handoff.md
+      - D1 真机只读接入: HW-D1-01.md
       - 无 CAD 位姿: POSE-SPEC-02.md
       - POSE 限定验收: evidence/review/pose46-acceptance.md
       - OBJ 阶段研究: evidence/review/obj50.md
