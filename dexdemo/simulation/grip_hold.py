@@ -124,14 +124,18 @@ class FaultySensor(TactileSensor):
 
 @dataclass
 class HoldController:
-    """Tighten when the object starts to slide; frozen before any closed-loop result was seen.
+    """Tighten when the object starts to slide during the hold.
 
-    Every ``PERIOD`` ms from lift to the end of hold it reads the sensor. It adds ``STEP_NM`` of squeeze when
-    slip grew by more than ``SLIP_TRIGGER_M`` over the last ``WINDOW`` readings, a loaded digit uses more than
-    ``FRICTION_USE`` of its friction cone, or fewer than two digits carry load. It never loosens below the
-    Agent's grip, never passes the measured upper edge ``hi_nm``, and never tightens while a drive reads
-    ``GUARD_NM`` or more. An invalid or stale reading latches ``FeedbackFault``: adjustment stops and the
-    last validated command is held.
+    Every ``PERIOD`` ms from lift to the end of hold it reads the sensor; an invalid or stale reading latches
+    ``FeedbackFault``, after which adjustment stops and the last validated command is held. From
+    ``ACTIVE_FROM`` (the start of the hold) it adds ``STEP_NM`` of squeeze when slip grew by more than
+    ``SLIP_TRIGGER_M`` over the last ``WINDOW`` readings, a loaded digit uses more than ``FRICTION_USE`` of its
+    friction cone, or fewer than two digits carry load. It never loosens below the Agent's grip, never passes
+    the measured upper edge ``hi_nm``, and only tightens while every drive reads at most ``GUARD_NM``.
+
+    v2 (docs/GRIP-01.md). The frozen v1 tightened from lift with a 3.5 N·m guard. Its run showed that the
+    object settles in the hand by up to 1.8 mm per 50 ms during lift even in held grasps, so v1 squeezed to
+    the range edge, and that one step can overshoot the drive reading by 0.27 N·m past the 3.6 N·m gate.
     """
 
     base_nm: float
@@ -142,8 +146,9 @@ class HoldController:
     WINDOW = 5
     SLIP_TRIGGER_M = 1e-4
     FRICTION_USE = 0.9
-    GUARD_NM = 3.5
+    GUARD_NM = 3.0
     STALE_LIMIT = 3
+    ACTIVE_FROM = HOLD_START
 
     def __post_init__(self):
         if not (np.isfinite([self.base_nm, self.hi_nm]).all() and self.base_nm <= self.hi_nm):
@@ -177,6 +182,8 @@ class HoldController:
             return sense * self.added_nm / gains
         self.stale = 0
         self.history.append(reading)
+        if step < self.ACTIVE_FROM:
+            return sense * self.added_nm / gains
         past = self.history[-1 - self.WINDOW] if len(self.history) > self.WINDOW else self.history[0]
         sliding = reading.slip_m - past.slip_m > self.SLIP_TRIGGER_M
         straining = bool((reading.friction_use > self.FRICTION_USE).any())
@@ -184,7 +191,7 @@ class HoldController:
         if sliding or straining or thin:
             want = self.added_nm + self.STEP_NM
             trial = controls + sense * want / gains
-            if np.max(abs(reading.torque_Nm)) >= self.GUARD_NM:
+            if np.max(abs(reading.torque_Nm)) > self.GUARD_NM:
                 self.refuse("DriveNearGate", step)
             elif self.base_nm + want > self.hi_nm + 1e-12:
                 self.refuse("ValidatedRangeEdge", step)

@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 
 from dexdemo.planning.grip_library import load_ranges, search_grasps
-from dexdemo.simulation.grasp_validation import LIFT_START
+from dexdemo.simulation.grasp_validation import HOLD_START
 from dexdemo.simulation.grip_hold import (SHIFTS_M, FaultySensor, HoldController, candidate, case_passed,
                                           replay, run_trial, summarize, with_offset)
 from dexdemo.simulation.o6_grasp import O6Grasp
@@ -23,14 +23,16 @@ from scripts.hand_grasp_search import oracle_scene
 from scripts.hand_grasp_verify import reintegrate
 
 FAULTS = ("nan", "stale", "missing")
+HELD_OUT_M = {"xy+1.4mm": (.0014, .0014, 0), "x+1.4y-1.4mm": (.0014, -.0014, 0),
+              "x-1.4y+1.4mm": (-.0014, .0014, 0), "xy-1.4mm": (-.0014, -.0014, 0)}   # not used to revise v1
 
 
 def job(args):
     instance, grasp_id, raw, start, hi, shift_name, mode, output = args
     hand = O6Grasp()
     _, _, scene = oracle_scene(instance)
-    c, closure = candidate(with_offset(raw, start, hand), hand, SHIFTS_M[shift_name])
-    sensor = FaultySensor(mode, LIFT_START + 200) if mode in FAULTS else None
+    c, closure = candidate(with_offset(raw, start, hand), hand, {**SHIFTS_M, **HELD_OUT_M}[shift_name])
+    sensor = FaultySensor(mode, HOLD_START + 300) if mode in FAULTS else None
     if mode == "open_hand":
         result = run_trial(scene, hand, c, closure, close=False)
         return dict(grasp_id=grasp_id, start_nm=start, shift=shift_name, mode=mode,
@@ -62,6 +64,7 @@ def main():
     p.add_argument("--ranges", type=Path, required=True)
     p.add_argument("--reports", type=Path, nargs="+", required=True)
     p.add_argument("--below", type=int, default=2, help="grid steps below the lower edge to start from")
+    p.add_argument("--held-out", action="store_true", help="diagonal 1.4 mm offsets instead of the verify five")
     p.add_argument("--workers", type=int, default=8)
     a = p.parse_args()
     out = a.output / "npz"
@@ -78,9 +81,10 @@ def main():
         starts = sorted(set(grid[max(0, i - a.below):i + 1]) | {0.0})
         raw = known[gid][0]
         for start in starts:
-            for shift in SHIFTS_M:
+            for shift in (HELD_OUT_M if a.held_out else SHIFTS_M):
                 jobs += [(a.instance, gid, raw, start, hi, shift, mode, out) for mode in ("open", "closed")]
-        jobs += [(a.instance, gid, raw, lo, hi, "nominal", mode, out) for mode in FAULTS + ("open_hand",)]
+        if not a.held_out:
+            jobs += [(a.instance, gid, raw, lo, hi, "nominal", mode, out) for mode in FAULTS + ("open_hand",)]
     with Pool(a.workers) as pool:
         rows = pool.map(job, jobs, chunksize=1)
     table = {}
@@ -94,14 +98,14 @@ def main():
     report = dict(instance=a.instance, ranges=str(a.ranges), ranges_sha256=sha256(a.ranges.read_bytes()).hexdigest(),
                   controller=dict((k, getattr(HoldController, k)) for k in
                                   ("PERIOD", "STEP_NM", "WINDOW", "SLIP_TRIGGER_M", "FRICTION_USE", "GUARD_NM",
-                                   "STALE_LIMIT")),
+                                   "STALE_LIMIT", "ACTIVE_FROM")),
                   success_by_start_nm=table,
                   fault_latched=sum(r["fault_latched_without_later_adjustment"] for r in faults),
                   fault_runs=len(faults),
                   open_hand_slipped=sum(r["open_hand_slip"] for r in rows if r["mode"] == "open_hand"),
                   open_hand_runs=sum(r["mode"] == "open_hand" for r in rows),
                   rows=rows)
-    path = a.output / f"{a.instance}-loop-compare.json"
+    path = a.output / f"{a.instance}-loop-compare{'-held-out' if a.held_out else ''}.json"
     path.write_text(json.dumps(report, indent=1, default=float))
     print(json.dumps({k: report[k] for k in ("success_by_start_nm", "fault_latched", "fault_runs",
                                               "open_hand_slipped", "open_hand_runs")}, indent=1))

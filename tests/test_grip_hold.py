@@ -7,7 +7,7 @@ import pytest
 
 from dexdemo.planning import grip_library as gl
 from dexdemo.simulation import grip_hold as gh
-from dexdemo.simulation.grasp_validation import LIFT_START
+from dexdemo.simulation.grasp_validation import HOLD_START, LIFT_START
 
 HAND_ASSET = Path(__file__).resolve().parents[1] / "assets/linker-sim-assets/hands/o6/o6_right.xml"
 needs_hand = pytest.mark.skipif(not HAND_ASSET.exists(), reason="needs the O6 hand asset")
@@ -125,7 +125,7 @@ def drive(controller, steps, controls=np.full(6, 0.5)):
 
 def test_controller_tightens_on_slip_up_to_the_range_edge_only():
     c = gh.HoldController(0.0, 0.3, Script(lambda s: reading(s, slip=1e-4 * (s - LIFT_START) / 5)))
-    out = drive(c, range(LIFT_START, LIFT_START + 400))
+    out = drive(c, range(LIFT_START, HOLD_START + 400))
     assert c.added_nm == pytest.approx(0.3) and c.status == "active"
     assert c.refusals["ValidatedRangeEdge"] > 0
     assert out[1] == 0 and out[0] == pytest.approx(0.3 / 2500)    # thumb yaw never squeezed
@@ -139,9 +139,17 @@ def test_controller_leaves_a_steady_grip_alone_and_waits_for_lift():
 
 
 def test_controller_will_not_tighten_near_the_drive_gate():
-    c = gh.HoldController(0.0, 1.0, Script(lambda s: reading(s, slip=s * 1e-3, torque=3.5)))
-    drive(c, range(LIFT_START, LIFT_START + 200))
+    c = gh.HoldController(0.0, 1.0, Script(lambda s: reading(s, slip=s * 1e-3, torque=3.01)))
+    drive(c, range(LIFT_START, HOLD_START + 200))
     assert c.added_nm == 0 and c.refusals["DriveNearGate"] > 0
+
+
+def test_settling_during_lift_is_sensed_but_not_squeezed():
+    c = gh.HoldController(0.0, 1.0, Script(lambda s: reading(s, slip=s * 1e-3, loads=(1, 0, 0, 0, 0))))
+    drive(c, range(LIFT_START, HOLD_START))
+    assert c.added_nm == 0 and len(c.history) == (HOLD_START - LIFT_START) // 10
+    drive(c, range(HOLD_START, HOLD_START + 30))
+    assert c.added_nm == pytest.approx(0.3)
 
 
 @pytest.mark.parametrize("fault", [
@@ -150,7 +158,7 @@ def test_controller_will_not_tighten_near_the_drive_gate():
     lambda s: reading(LIFT_START),           # frozen: always the first sample
 ])
 def test_feedback_fault_latches_and_stops_adjusting(fault):
-    at = LIFT_START + 100
+    at = HOLD_START + 100
     c = gh.HoldController(0.0, 1.0, Script(lambda s: reading(s, slip=s * 1e-3) if s < at else fault(s)))
     drive(c, range(LIFT_START, at))
     before = c.added_nm
@@ -227,7 +235,7 @@ def test_closed_loop_trial_replays_exactly_and_reports(bowl):
 def test_sensor_fault_in_the_rig_latches(bowl):
     scene, hand, raw = bowl
     c, closure = gh.candidate(raw, hand)
-    controller = gh.HoldController(0.0, 1.0, gh.FaultySensor("nan", LIFT_START + 50))
+    controller = gh.HoldController(0.0, 1.0, gh.FaultySensor("nan", HOLD_START + 50))
     gh.run_trial(scene, hand, c, closure, controller=controller, release_after=False)
     assert controller.status == "FeedbackFault"
-    assert all(e["step"] < LIFT_START + 50 for e in controller.events if "added_nm" in e)
+    assert all(e["step"] < HOLD_START + 50 for e in controller.events if "added_nm" in e)
