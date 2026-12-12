@@ -1,6 +1,6 @@
 # 现有架构
 
-本页以 `1af8b8a506b26fcadf8f8f66a3cc5a323a872830` 的提交树为准。B1 的原始实验基线为 `f4e957c`，随后提交的真实资产增量见 [真实资产报告](../V0.4_Real_Assets.md)。[模块注册表](module-registry.md) 记录实现和验收级别，[目标架构](target.md) 保留演进边界。
+本页以 `ba939728e5ea2273e9f8abe2811ae60b8e1378f0` 的提交树为准。B1 的原始实验基线为 `f4e957c`，随后提交的真实资产增量见 [真实资产报告](../V0.4_Real_Assets.md)。[模块注册表](module-registry.md) 记录实现和验收级别，[目标架构](target.md) 保留演进边界。
 
 更新当前架构时，在受影响的图、模块或说明旁链接对应 Issue 和验证证据。[GitHub Issues](https://github.com/kkbo99/skill/issues) 记录变更和验收流程，图表与证据保留对应源码版本。 [协作流程 #1](https://github.com/kkbo99/skill/issues/1)
 
@@ -8,7 +8,7 @@ ARCH-01 在 B1 仿真链上绑定任务、Oracle 物体、场景和关节初态�
 
 ## 功能架构
 
-Source commit: `1af8b8a506b26fcadf8f8f66a3cc5a323a872830`
+Source commit: `ba939728e5ea2273e9f8abe2811ae60b8e1378f0`
 
 ```mermaid
 flowchart LR
@@ -47,7 +47,7 @@ flowchart LR
 
 ## 数据流和运行时绑定
 
-Source commit: `1af8b8a506b26fcadf8f8f66a3cc5a323a872830`
+Source commit: `ba939728e5ea2273e9f8abe2811ae60b8e1378f0`
 
 ```mermaid
 flowchart TD
@@ -73,6 +73,7 @@ flowchart TD
 - IPC 有两个层级。OpenRUA 和 worker 用 stdio JSONL，worker/MCP 到 Control 用请求级 Unix socket JSON。ROS2 位于 Control 的适配器侧，接入 JointState、TF、相机、FollowJointTrajectory 和配置允许的 MoveIt Cartesian 服务，细节见 [适配器](../../dexdemo/adapters/ros2.py) 和 [硬件边界](../../HARDWARE_INTEGRATION.md)。
 - [Fake 协议](../PLANNING.md) 支持异步 job、轮询、取消和快照绑定。协议成功返回静止候选，probe 复核后仍为候选。当前调用入口是独立探针。A/B0/B1 的 CPU 仿真候选与七轴执行走实验脚本，运行时不经过 Agent/Fake/ROS2。
 - [AssetRegistry](../../dexdemo/simulation/asset_registry.py) 在独立实验中按散列获取扫描和关节资产。[场景装配](../../dexdemo/simulation/real_asset_scene.py) 生成碰撞与视觉模型，并供腕台和布局探针使用。此路径与 Control 的 ROS2 视觉分开。
+- D1 SDK 遥测（`dexdemo/adapters/d1.py`）同样是只读独立路径，不接 Gateway，限位默认按教育版，见 [D1 只读接入](../HW-D1-01.md)。
 - O6 SDK 遥测与 `ROS2RobotAdapter` 是独立路径。实验 O6 资产有 6 主动、11 运动关节和 5 个联动，证据见 [资产来源和校验](../project/assets.md)。历史 [根架构说明](../../ARCHITECTURE.md) 和 [基线](../BASELINE.md) 保留各自快照。
 
 ## L3 双 RGB-D 离线观测
