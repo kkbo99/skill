@@ -14,7 +14,7 @@ from scipy.spatial.transform import Rotation
 
 from dexdemo.planning.wa37_assets import dish_asset, dish_fixture
 from dexdemo.simulation.grasp_scene import APPROACH, GraspModel
-from dexdemo.simulation.grasp_validation import bottom_height, contact_sample, finger_id
+from dexdemo.simulation.grasp_validation import LOAD_EPS, bottom_height, contact_sample, finger_id
 from dexdemo.simulation.o6_grasp import O6Grasp
 
 REGION = {"spoon_1": "handle", "milk_carton_1": "body"}
@@ -155,8 +155,53 @@ def soften(c, torque):
     return dict(c, goal=np.clip(stop + np.clip(goal - stop, -squeeze, squeeze), *W["hand"].bounds.T))
 
 
+def loaded_digits(rig):
+    """Digits that press on an allowed region, with the mean contact point of each."""
+    m, d, f, out = rig.model, rig.data, np.zeros(6), {}
+    for i, con in enumerate(d.contact):
+        a, b = map(int, con.geom)
+        hand, other = (a, b) if a in rig.hand_geoms else (b, a)
+        if hand not in rig.hand_geoms or other not in rig.allowed:
+            continue
+        mj.mj_contactForce(m, d, i, f)
+        who = finger_id(rig, hand)
+        if f[0] > LOAD_EPS and who is not None:
+            out.setdefault(who, []).append(con.pos.copy())
+    return {k: np.mean(v, 0) for k, v in out.items()}
+
+
+def steepest(rig):
+    """Largest vertical part of a loaded contact normal: 0 for a side pinch, 1 for pressing on top."""
+    m, d, f, worst = rig.model, rig.data, np.zeros(6), 0.0
+    for i, con in enumerate(d.contact):
+        a, b = map(int, con.geom)
+        if (a in rig.hand_geoms) != (b in rig.hand_geoms) and (a in rig.object_geoms or b in rig.object_geoms):
+            mj.mj_contactForce(m, d, i, f)
+            if f[0] > LOAD_EPS:
+                worst = max(worst, abs(con.frame[2]))
+    return worst
+
+
+def describe(rig, share, points):
+    """Gesture key: the digits that carry the object, where the thumb opposes them, and the palm tilt."""
+    digits = tuple(k for k in range(5) if share.get(k, 0) > 0.5)
+    r = rig.data.xmat[rig.palm].reshape(3, 3)
+    tilt = np.degrees(np.arccos(np.clip(-r[2, 2], -1, 1)))
+    if 0 not in points or len(points) < 2:
+        return digits, "other", int(tilt // 30)
+    centre = rig.data.xipos[rig.tool][:2]
+    thumb = points[0][:2] - centre
+    finger = np.mean([v for k, v in points.items() if k], 0)[:2] - centre
+    if thumb @ finger < 0:
+        grip = "across"
+    else:
+        grip = "thumb_in" if np.linalg.norm(thumb) < np.linalg.norm(finger) else "thumb_out"
+    return digits, grip, int(tilt // 30)
+
+
 def rollout(c):
-    """Score in [0, 10). Staged: clear approach, loaded digits, lifted, held without slip."""
+    """Score in [0, 11.5). Staged: clear approach, loaded digits, lifted, held without slip, more digits."""
+    W["key"] = None
     rig = W["rig"]
     m, d = rig.model, rig.data
     R = Rotation.from_rotvec(c["rotvec"])
@@ -179,6 +224,9 @@ def rollout(c):
             break
     if depth:
         return -min(1.0, depth / 0.02)
+    # The wrist gate wants 20 mm clear at the start of the approach. The last pose above is that start.
+    if any(mj.mj_geomDistance(m, d, g, o, 0.05, None) < 0.0205 for g in rig.hand_geoms for o in rig.object_geoms):
+        return -0.001
     rig.initialize_hand(c["opening"], 0.0)
 
     def smooth(t):
@@ -188,6 +236,7 @@ def rollout(c):
     ref = None
     strain = 0.0
     good = held = 0
+    share = {}
     slip = turn = 0.0
     for i in range(1900):
         rig.command(c["opening"] + (c["goal"] - c["opening"]) * smooth(i / 550), 0.065 * smooth((i - 650) / 650))
@@ -196,7 +245,7 @@ def rollout(c):
             continue
         digits, support, load, depth, bad, _ = contact_sample(rig, i)
         if bad or depth > 0.002 or d.warning.number.any():
-            return 0.2 + good / 400
+            return 0.2 + 0.2 * min(i, 650) / 650 + good / 400    # later is better
         r = d.xmat[rig.palm].reshape(3, 3)
         rel = r.T @ (d.xpos[rig.tool] - d.xpos[rig.palm])
         rot = r.T @ d.xmat[rig.tool].reshape(3, 3)
@@ -207,6 +256,8 @@ def rollout(c):
         if i == 650:
             W["stop"] = d.actuator_length[rig.drives].copy()
             ref = rel, rot
+            steep = steepest(rig)
+            start_z, rise = d.xpos[rig.tool][2], 0.0
             moved = np.linalg.norm(d.xpos[rig.tool][:2] - m.qpos0[-7:-5])
             if digits < 2:
                 gap = {}
@@ -220,14 +271,20 @@ def rollout(c):
             slip = max(slip, np.linalg.norm(rel - ref[0]))
             turn = max(turn, np.arccos(np.clip((np.trace(rot @ ref[1].T) - 1) / 2, -1, 1)))
             good += digits >= 2
+            rise = max(rise, d.xpos[rig.tool][2] - start_z)
             if slip > 0.03:
-                return 0.5 + good / 400
+                return 0.4 + good / 400 + 0.2 * min(1.0, rise / 0.03) + 0.3 * (1 - steep)
         if i > 1350:
             held += digits >= 2 and support <= 1e-4
+            points = loaded_digits(rig)
+            for k in points:
+                share[k] = share.get(k, 0) + 1 / 54
     gentle = 1.0 if strain <= 1 else np.exp(1 - strain)
     W["strain"] = strain
+    W["key"] = key = describe(rig, share, points)
     return (1 + 2 * held / 54 + (3 if held >= 54 else 0) + 2 * gentle + 1.5 * np.exp(-slip / 0.004)
-            + np.exp(-turn / 0.2) + 1.5 * np.exp(-moved / 0.004))
+            + np.exp(-turn / 0.2) + 1.5 * np.exp(-moved / 0.004)
+            + (0.5 * max(0, len(key[0]) - 2) if held >= 54 else 0))
 
 
 def work(job):
