@@ -47,13 +47,13 @@ class GripSession:
 def next_action(feedback, library, tried):
     """Rule-based stand-in for the Agent's slow decision, for tests and demos. The real Agent is the LLM.
 
-    Held: done. Refused or a feedback fault: stop and report. Slipped with grip headroom: retry firmer.
+    Refused or a feedback fault, even if the object was held: stop and report. Held: done. Slipped with grip headroom: retry firmer.
     Otherwise switch to the first untried gesture that has a measured range, or stop.
     """
-    if feedback.get("held"):
-        return dict(action="done")
     if feedback.get("refused") or feedback.get("closed_loop", {}).get("status") == "FeedbackFault":
         return dict(action="stop", reason=feedback.get("reason_code") or "FeedbackFault")
+    if feedback.get("held"):
+        return dict(action="done")
     slipped = any(f in feedback.get("failures", ()) for f in ("ObjectSlip", "InsufficientContactForce"))
     grip = feedback.get("grip")
     if slipped and grip in LEVELS[:-1] and (feedback["gesture_id"], "firm") not in tried:

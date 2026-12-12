@@ -95,6 +95,7 @@ def test_agent_stand_in_retries_firmer_then_switches():
     assert next_action(slip, lib, {(g, "normal")}) == dict(action="retry", gesture_id=g, grip="firm")
     assert next_action(dict(slip, grip="firm"), lib, {(g, "normal"), (g, "firm")})["action"] == "stop"
     assert next_action(dict(held=True), lib, set()) == dict(action="done")
+    assert next_action(dict(held=True, closed_loop=dict(status="FeedbackFault")), lib, set())["action"] == "stop"
 
 
 # ---- the hold controller with a scripted sensor -------------------------------------------------------

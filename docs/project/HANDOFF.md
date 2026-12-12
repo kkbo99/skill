@@ -1,5 +1,9 @@
 # ChatGPT / Codex 交接
 
+## GRIP-01 手势与握力闭环
+
+腕台仿真中，Agent 可按手势查库，并只在实测握力范围内下指令；hold 阶段的控制器根据仿真接触与滑移加紧，反馈失灵时锁存停止。43 条 Validated 碗盘抓姿中 26 条有实测范围，其余转角副本未通过 ±2 mm 复验。握力过轻时闭环抓住率高于开环，仍有 1 例回退。见 [GRIP-01](../GRIP-01.md) 和 [#65](https://github.com/kkbo99/skill/issues/65)。
+
 ## 手物抓取
 
 分支 `work/hand-grasp` 已合入统一控制接口，在生活任务框架上接入杯、碗、奶盒抓姿和持物放置，杯与碗在 C1 连续取放通过。见 [抓取记录](../HAND_GRASP.md) 和 [#29](https://github.com/kkbo99/skill/issues/29)。
