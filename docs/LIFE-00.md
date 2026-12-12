@@ -14,7 +14,7 @@ DEXDEMO_WORKER_C_ROOT=/path/to/c1 python -m dexdemo.competition_run life-c1 --dr
 
 `--fail 技能:目标:次数[:uncertain]` 仅用于 Mock，可重复。`uncertain` 让手中状态变为未知。擦桌与挂布的目标写技能名。全部目标达成时退出码为 0，否则为 1。运行目录的 `mission.json` 保存最终裁决。
 
-`--goals bowl_1,plate_1` 只要求完成列出的目标，省略时为全部。可选项为各物品、`table_clean` 和 `cloth_hung`，`hand_empty` 始终包含。`--goals` 只改变目标，C1 的擦桌仍要求全部物品先归位。
+`--goals bowl_1,plate_1` 只要求完成列出的目标，省略时为除勺子外的全部，勺子是加分项，需要时写 `--goals spoon_1`。可选项为各物品、`table_clean` 和 `cloth_hung`，`hand_empty` 始终包含。`--goals` 只改变目标，C1 的擦桌仍要求全部物品先归位，包括勺子，因为它放在擦拭区内。
 
 ## 技能与后端
 

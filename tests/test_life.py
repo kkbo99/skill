@@ -1,3 +1,4 @@
+from copy import copy
 import json
 import os
 from pathlib import Path
@@ -41,8 +42,18 @@ def test_full_mission_in_required_order(mock):
     assert len(moves) == 3 and all(names[i - 1] == "CheckReach" for i in moves)
     assert all(ok for *_, ok in steps) and not scene["failures"]
     placed = [args["instance"] for name, args, _ in steps if name == "PlaceObject"]
-    assert set(placed[:2]) == {"milk_carton_1", "banana_peel_1"} and len(placed) == 6
+    assert set(placed[:2]) == {"milk_carton_1", "banana_peel_1"} and len(placed) == 5
+    assert "spoon_1" not in placed                             # optional, so only done on request
     assert [n for n in names if n not in ("CheckReach", "MoveBase")][-4:] == ["PickObject", "WipeSurface", "HangCloth", "VerifyMission"]
+
+
+def test_an_optional_item_can_still_be_asked_for(mock):
+    session = mock()
+    assert "spoon_1" not in session.goals
+    session.begin_mission(["spoon_1"])
+    steps, _ = play(session)
+    assert [a["instance"] for n, a, _ in steps if n == "PlaceObject"] == ["spoon_1"]
+    assert steps[-1][0] == "VerifyMission" and steps[-1][2]
 
 
 @pytest.mark.parametrize("fault, missing", [
@@ -133,7 +144,7 @@ def test_one_command_reports_the_control_verdict(tmp_path, capsys, extra, code):
     assert result["all_tasks_verified"] is (code == 0) and result["mode"] == "mock"
     assert result["turns"][0]["reason_code"] == (None if code == 0 else "MissionIncomplete")
     turn = json.loads(next(tmp_path.glob("competition-*/mission.json")).read_text())
-    assert turn["progress"] == ("9/9" if code == 0 else "8/9")
+    assert turn["progress"] == ("8/8" if code == 0 else "7/8")
     assert turn["evidence_level"] == "flow_only_no_physics" and turn["placement_verified"] is None
     if code:
         row = turn["goals"]["bowl_1"]
@@ -146,6 +157,7 @@ def test_mock_rules_match_the_c1_scene():
         pytest.skip("C1 scene not configured")
     from dexdemo.planning.wa37_c1_tasks import competition_tasks
     actual, rules = competition_tasks(), json.loads(Path(MISSION).read_text())
+    assert set(rules.pop("optional")) <= set(actual["receiver_by_instance"])
     assert {key: actual[key] for key in rules} == rules
 
 
@@ -276,7 +288,8 @@ def test_a_carried_item_rides_the_base_and_its_collisions_count(monkeypatch):
     base.place(scratch, np.array([0., 0., np.pi / 2]), rig)
     np.testing.assert_allclose(scratch.body("item").xpos, [.1, -.3, 1.], atol=1e-6)
     ahead = np.array([0., .4, 0.])              # the empty robot clears the post, the item does not
-    assert base.free(base.scratch(), ahead) and not base.free(base.scratch(), ahead, rig)
+    assert base.free(base.wide(), base.scratch(), ahead)
+    assert not base.free(base.wide(rig), base.scratch(), ahead, rig)
 
 
 def test_plans_keep_a_margin_from_the_hard_joint_limits():
@@ -316,7 +329,7 @@ def test_verdict_needs_no_request_from_the_agent_and_keeps_its_record(judged):
     while (step := next_action(scene))[0] != "VerifyMission":
         scene = session.call(*step)["data"]["scene"]
     verdict = session.call("_verdict")
-    assert verdict["task_verified"] and verdict["progress"] == "9/9"
+    assert verdict["task_verified"] and verdict["progress"] == "8/8"
     record = json.loads((Path(session.sim.output) / verdict["record"]).read_text())
     assert record["goals"] == verdict["goals"] and record["task_id"] == session.task_id
 
@@ -436,3 +449,74 @@ def test_c1_planning_sees_only_the_believed_items(c1):
     finally:
         del c1.perceive
         c1.belief.clear()
+
+
+def pinched(load, noslip):
+    """How far a block pinched with the C1 contact settings slides in 1 s, in mm, at a share of its friction limit."""
+    import mujoco as mj
+    grip, friction = 10., .8
+    plate = '<geom type="box" size=".01 .02 .02" mass=".1"/>'
+    m = mj.MjModel.from_xml_string(f'''<mujoco>
+      <option timestep=".001" cone="elliptic" impratio="10" integrator="implicitfast" gravity="0 0 0"/>
+      <default><geom friction="{friction} .005 .0001" solref=".005 1" solimp=".95 .99 .001" condim="4"/></default>
+      <worldbody>
+        <body><freejoint/><geom type="box" size=".03 .03 .05" mass="{2 * friction * grip * load / 9.81}"/></body>
+        <body pos=".041 0 0"><joint name="a" type="slide" axis="-1 0 0" damping="50"/>{plate}</body>
+        <body pos="-.041 0 0"><joint name="b" type="slide" axis="1 0 0" damping="50"/>{plate}</body>
+      </worldbody>
+      <actuator><motor joint="a"/><motor joint="b"/></actuator></mujoco>''')
+    m.opt.noslip_iterations = noslip
+    d = mj.MjData(m)
+    d.ctrl[:] = grip
+    for step in range(1500):
+        if step == 500:
+            m.opt.gravity[2], height = -9.81, d.qpos[2]
+        mj.mj_step(m, d)
+    return 1000 * (height - d.qpos[2])
+
+
+def test_creep_removal_keeps_the_friction_limit(c1):
+    iterations = c1.model.opt.noslip_iterations
+    assert iterations > 0
+    assert pinched(.5, 0) > .1 and abs(pinched(.5, iterations)) < .001     # inside the limit: no creep
+    assert pinched(1.02, iterations) == pytest.approx(pinched(1.02, 0), rel=.01) and pinched(1.02, iterations) > 50
+
+
+def test_c1_base_keeps_clear_of_the_scene(c1):
+    import numpy as np
+    from dexdemo.simulation.mobile_base import CLEARANCE
+    base, model = c1.base, c1.base.wide()
+    scratch = base.scratch()
+    start = base.start_gaps(model, scratch)
+    here = base.pose
+    assert base.free(model, scratch, here, start=start)         # standing still is always allowed
+    seen = set()
+    for step in np.linspace(0, .6, 301):                        # drive into the table
+        pose = here + [0, step, 0]
+        touching = not base.free(model, scratch, pose, start=start)
+        hit = base.collision(scratch) is not None
+        assert touching or not hit                              # a near miss is refused before a hit
+        seen.add((touching, hit))
+    assert (True, False) in seen and (True, True) in seen and CLEARANCE > .005
+
+
+def test_c1_arm_feels_a_push_from_its_own_torques(c1):
+    import mujoco as mj
+    import numpy as np
+    from types import SimpleNamespace
+    from dexdemo.simulation.wa37_arm_execution import vertical_load
+    m, d = c1.model, copy(c1.data)
+    mj.mj_resetDataKeyframe(m, d, m.key("home").id)
+    palm = m.body("right_hand_base_link").id
+    rig = SimpleNamespace(model=m, data=d, palm=palm,
+                          arm_dofs=np.array([m.joint(f"right_j{i}").dofadr[0] for i in range(1, 8)]))
+
+    def settled():
+        loads = []
+        for _ in range(600):
+            mj.mj_step(m, d)
+            loads.append(vertical_load(rig))
+        return np.mean(loads[-100:])
+    free = settled()
+    d.xfrc_applied[palm, 2] = 10.                               # what a floor does to a lowered object
+    assert free - settled() == pytest.approx(10., abs=1.5)

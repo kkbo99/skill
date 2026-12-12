@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from dexdemo.life import MISSION, MOTIONS, LifeTools
+from dexdemo.life import MISSION, MOTIONS, OPTIONAL, LifeTools
 
 
 class LifeStop:
@@ -143,9 +143,10 @@ class LifeMock(LifeTools):
         return self.world.holding == "object" and self.world.tool_id not in self.at
 
     def WipeSurface(self):
-        """Sweep the debris into the collector with the held cloth, once every item is stored or skipped."""
+        """Sweep the debris into the collector with the held cloth, once every wanted item is stored or skipped."""
         pending = [name for name, goal in self.rules["receiver_by_instance"].items()
-                   if self.at[name] != goal and name not in self.skipped]
+                   if self.at[name] != goal and name not in self.skipped
+                   and (name in self.goals or name not in OPTIONAL)]
         if pending:
             return dict(ok=False, reason="CleaningPrerequisitesIncomplete", pending=pending)
         if not self.holds_cloth():

@@ -7,6 +7,7 @@ from pathlib import Path
 from dexdemo.toolbox import LocalTool, Toolbox
 
 MISSION = Path(__file__).resolve().parents[1] / "config/life/mission.json"
+OPTIONAL = frozenset(json.loads(MISSION.read_text(encoding="utf-8"))["optional"])
 MAX_FAILURES = 2
 MOTIONS = frozenset({"OpenLid", "PickObject", "PlaceObject", "WipeSurface", "HangCloth", "MoveBase"})
 REPORTS = frozenset({"CheckReach", "ObserveScene", "SkipItem", "VerifyMission"})
@@ -144,9 +145,9 @@ class LifeTools(Toolbox):
         return dict(ok=True)
 
     def begin_mission(self, goals=None):
-        """Start a task with its own goals, by default everything. Earlier failures do not carry over."""
+        """Start a task with its own goals, by default everything not optional. Earlier failures do not carry over."""
         known = [*self.rules["receiver_by_instance"], "table_clean", "cloth_hung", "hand_empty"]
-        goals = known if goals is None else goals
+        goals = [name for name in known if name not in OPTIONAL] if goals is None else goals
         if not isinstance(goals, list) or not goals or not all(g in known for g in goals):
             raise ValueError("UnknownGoal")
         self.goals = list(dict.fromkeys([*goals, "hand_empty"]))

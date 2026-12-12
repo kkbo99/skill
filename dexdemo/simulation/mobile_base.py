@@ -16,6 +16,7 @@ from dexdemo.simulation.grasp_validation import bottom_height
 
 ROBOT = Path(__file__).resolve().parents[2] / "config/life/robot.json"
 AXES = ("base_x", "base_y", "base_yaw")
+CLEARANCE = 0.010     # m kept to the scene while driving. Believed item poses are a few mm off.
 
 
 def robot_config():
@@ -130,11 +131,32 @@ class MobileBase:
         mj.mj_forward(self.model, scratch)
         return scratch
 
-    def free(self, scratch, pose, carried=None):
+    def wide(self, carried=None):
+        """A copy of the model that also reports near misses of the robot and what it carries."""
+        model = copy(self.model)
+        own = list(self.geoms | (carried.object_geoms if carried else set()))
+        model.geom_margin[own] = np.maximum(model.geom_margin[own], CLEARANCE)
+        return model
+
+    def gaps(self, model, scratch, carried=None):
+        """Smallest distance of every near pair between the scene and the robot or its load."""
+        mj.mj_comPos(model, scratch)
+        mj.mj_collision(model, scratch)
+        own, near = self.geoms | (carried.object_geoms if carried else set()), {}
+        for c in scratch.contact:
+            pair = frozenset(map(int, c.geom))
+            if len(pair & own) == 1:
+                near[pair] = min(near.get(pair, np.inf), c.dist)
+        return near
+
+    def start_gaps(self, model, scratch, carried=None):
+        """Pairs already closer than the clearance. They may not get any closer, but need not retreat."""
+        return {pair: max(gap - 1e-4, -1e-5) for pair, gap in self.gaps(model, scratch, carried).items()}
+
+    def free(self, model, scratch, pose, carried=None, start=None):
         self.place(scratch, pose, carried)
-        mj.mj_comPos(self.model, scratch)
-        mj.mj_collision(self.model, scratch)
-        return self.collision(scratch, carried.object_geoms if carried else ()) is None
+        return all(gap >= (start or {}).get(pair, CLEARANCE)
+                   for pair, gap in self.gaps(model, scratch, carried).items())
 
     def reaches(self, pose, palms, seeds):
         """Whether one arm branch solves every palm pose in order from this base pose."""
@@ -155,7 +177,8 @@ class MobileBase:
         origin = np.array(robot_config()["origin_xy_m"])
         target = palms[0][:2, 3]
         seeds = [self.arm_home, *rng.uniform(*self.arm_limits.T, (2, 7))]
-        scratch = self.scratch()
+        scratch, model = self.scratch(), self.wide(carried)
+        start = self.start_gaps(model, scratch, carried)
         found = []
         for _ in range(samples):
             angle, radius = rng.uniform(-np.pi, np.pi), rng.uniform(0.25, 0.8)
@@ -164,15 +187,16 @@ class MobileBase:
             yaw = np.arctan2(*(target - xy)[::-1]) - np.pi / 2 + rng.uniform(-1.2, 1.2)
             pose = np.r_[xy - origin, (yaw + np.pi) % (2 * np.pi) - np.pi]
             inside = np.all((pose >= self.limits[:, 0]) & (pose <= self.limits[:, 1]))
-            if inside and self.free(scratch, pose, carried) and self.reaches(pose, palms, seeds):
+            if inside and self.free(model, scratch, pose, carried, start) and self.reaches(pose, palms, seeds):
                 found.append(pose)
         here = self.pose
         return sorted(found, key=lambda p: np.abs(p - here) @ [1.0, 1.0, 0.3])
 
     def route(self, goal, carried=None):
-        scratch = self.scratch()
+        scratch, model = self.scratch(), self.wide(carried)
+        start = self.start_gaps(model, scratch, carried)
         return find_path(self.pose, goal, self.limits,
-                         lambda p: self.free(scratch, p, carried), budget=400)
+                         lambda p: self.free(model, scratch, p, carried, start), budget=400)
 
     def timed(self, route):
         return time_path(route, self.speed, minimum_total=1.0)

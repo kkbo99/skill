@@ -109,7 +109,7 @@ def main(argv=None):
     parser.add_argument("--fail", action="append", default=[], metavar="SKILL:TARGET:COUNT[:uncertain]",
                         help="life-mock only: make a skill fail on a target, repeatable")
     parser.add_argument("--goals", type=lambda text: text.split(","),
-                        help="life missions only: comma separated goals, by default all")
+                        help="life missions only: comma separated goals, by default all that are not optional")
     args = parser.parse_args(argv)
     profiles = {MISSIONS[name].profile for name in args.missions}
     if len(profiles) != 1:
