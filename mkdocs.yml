@@ -75,6 +75,7 @@ nav:
       - 报告索引: project/reports.md
       - OpenRUA 比赛集成: SYS-INT-01.md
       - 手物抓取搜索: HAND_GRASP.md
+      - 手势与握力闭环: GRIP-01.md
       - 生活任务框架: LIFE-00.md
       - 杯碗误差测试: SKILL_ROBUSTNESS.md
       - 牛奶盒感知: LIFE-00-carton-perception.md
